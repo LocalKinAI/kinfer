@@ -81,6 +81,32 @@ func draftsEach(n int) int {
 	return max(draftPass/max(n, 1)-1, 1)
 }
 
+// draftsTogether is how many tokens each of the conversations writing drafts
+// this step when all must draft the same number: each, or as many as the one
+// that can draft fewest — none, when one cannot draft at all.
+//
+// A model that keeps a state for each sequence reads a pass only when every
+// sequence has as many tokens in it; llama.cpp splits it in two otherwise,
+// and the second pass is a whole pass more. A dense model's drafts are worth
+// that: Qwen3.8-27B reads four of them for little more than one token. A
+// mixture of experts' one draft is not: ornith-1.5-35b writing a reply about
+// a picture — which is never drafted for, the head has not read it — beside a
+// reply in text wrote 56 and 69 tok/s, a step of three tokens taking 24 ms
+// against 12.5 for one of two; with no draft for either, 79 and 76.
+func draftsTogether(each int, writing []*slot, room func(*slot) int) int {
+	for _, sl := range writing {
+		each = min(each, room(sl))
+	}
+	return max(each, 0)
+}
+
+// together reports whether a model of shape sh drafts all its conversations
+// alike or none (draftsTogether): a mixture of experts that keeps a state for
+// each sequence.
+func together(sh store.Shape, recurrent bool) bool {
+	return recurrent && sh.Experts > 0
+}
+
 // maxDraft bounds -draft: each draft is a snapshot of a hybrid model's
 // recurrent state kept for every sequence, and past six the gain was 3%.
 const maxDraft = 8
@@ -302,6 +328,15 @@ func (d *drafter) fail(b *llama.BatchBuilder, err error) {
 		_, _, seq := b.At(k)
 		d.tracked[seq] = false
 	}
+}
+
+// room is how many of allowance drafts d can make for sl this step: none when
+// the head is not following its sequence.
+func (d *drafter) room(sl *slot, allowance int) int {
+	if !d.tracked[sl.seq] || d.at[sl.seq] != sl.nPast-1 {
+		return 0
+	}
+	return min(allowance, d.most)
 }
 
 // drafting is one slot's part in a round of drafts.

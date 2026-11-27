@@ -130,6 +130,9 @@ type scheduler struct {
 	// head, for one pass to check; nil when the model has none or drafting is
 	// off. It is rebuilt with the context. See draft.go.
 	draft *drafter
+	// draftTogether has every conversation writing draft as many tokens as
+	// the one that can draft fewest (draft.go, draftsTogether).
+	draftTogether atomic.Bool
 
 	// flex rebuilds the context in another layout when a prompt needs longer
 	// slots, and back when nothing does; nil keeps the layout it loaded with.
@@ -998,6 +1001,9 @@ func (s *scheduler) step() error {
 	}
 	if s.draft != nil {
 		if each := draftsEach(len(generating)); each > 0 {
+			if s.draftTogether.Load() {
+				each = draftsTogether(each, generating, func(sl *slot) int { return s.draft.room(sl, s.allowance(sl)) })
+			}
 			s.draft.propose(generating, func(sl *slot) int { return min(each, s.allowance(sl)) })
 		} else {
 			// Too many are writing for drafts to pay, and the head would read

@@ -97,3 +97,40 @@ func TestArgmax(t *testing.T) {
 		t.Errorf("argmax of negatives = %d, want 0", got)
 	}
 }
+
+// Conversations that must draft alike draft as many tokens as the one that
+// can draft fewest, and none when one of them cannot draft: a reply about a
+// picture beside a reply in text.
+func TestDraftsTogether(t *testing.T) {
+	slots := []*slot{{seq: 0}, {seq: 1}, {seq: 2}}
+	for _, c := range []struct {
+		name string
+		each int
+		room []int
+		want int
+	}{
+		{"all can draft what is asked", 1, []int{1, 1, 1}, 1},
+		{"one cannot draft: a picture", 1, []int{1, 0, 1}, 0},
+		{"one has no room left in its reply", 4, []int{4, 4, -1}, 0},
+		{"the fewest any can draft", 4, []int{4, 2, 3}, 2},
+		{"no more than asked", 2, []int{8, 8, 8}, 2},
+	} {
+		got := draftsTogether(c.each, slots, func(sl *slot) int { return c.room[sl.seq] })
+		if got != c.want {
+			t.Errorf("%s: %d drafts each, want %d", c.name, got, c.want)
+		}
+	}
+	if got := draftsTogether(1, nil, nil); got != 1 {
+		t.Errorf("nobody writing: %d, want what was asked", got)
+	}
+}
+
+// Who must draft alike: a mixture of experts that keeps a state for each
+// sequence. A dense model's drafts are worth a pass split in two.
+func TestTogether(t *testing.T) {
+	moe, dense := store.Shape{MTP: true, Nextn: 1, Experts: 256}, store.Shape{MTP: true, Nextn: 1}
+	if !together(moe, true) || together(moe, false) || together(dense, true) || together(dense, false) {
+		t.Errorf("together: experts+state %v, experts alone %v, dense+state %v, dense %v; want only the first",
+			together(moe, true), together(moe, false), together(dense, true), together(dense, false))
+	}
+}

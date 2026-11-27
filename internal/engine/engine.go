@@ -851,6 +851,7 @@ sizing:
 			generate: pick(opts.MaxGenerate, DefaultMaxGenerate),
 			wait:     pick(opts.MaxWait, DefaultMaxWait),
 		}, recurrent, fx)
+	e.sched.draftTogether.Store(draft != nil && together(shape, recurrent))
 	e.sched.profile = profile
 	e.sched.mtmd = mtmd
 	e.sched.onFatal = func() { e.broken.Store(true) }

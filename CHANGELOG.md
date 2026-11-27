@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed — a reply about a picture slowed the replies written beside it
+
+- **A mixture of experts drafts for all its conversations or for none.**
+  ornith-1.5-35b keeps a state for each conversation, and llama.cpp reads a
+  pass of such a model only when every conversation has as many tokens in
+  it: otherwise it splits the pass in two, and the second is a whole pass
+  more. A reply about a picture is never drafted for (the draft head has not
+  read the picture), so beside a reply in text, which is, every step was
+  split: on the Mac Studio the two wrote 56 and 69 tok/s, a step taking 24 ms
+  against 12.5. Now nobody drafts while one of the conversations writing
+  cannot — 78 and 75 tok/s, 153 together against 126. Replies in text alone,
+  one or several at once, are as they were, word for word and at the same
+  speed. A dense model (Qwen3.8-27B) is left as it was: its four drafts are
+  worth the second pass.
+
 ## v0.10.0 — 2026-11-24
 
 From a look at what Ollama, Strata, ds4, llama.cpp, MLX and the newer Mac
