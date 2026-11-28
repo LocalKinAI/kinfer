@@ -1481,3 +1481,51 @@ func TestResidentModelReportsItsWindow(t *testing.T) {
 		t.Errorf("/v1/models: %v, want alpha with context_length 4096", data)
 	}
 }
+
+// TestOneLoadForOneFileUnderTwoNames: a file with two names (Ollama's blob and
+// kinfer's link to it) is loaded once. Callers that took turns by the two
+// names had it loaded again at every turn: on the Mac Studio the swarm asked
+// for ornith-1.5:35b and kinhome for ornith-1.5-35b, and every exchange
+// stopped all conversations for the seconds a load takes.
+func TestOneLoadForOneFileUnderTwoNames(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "alpha.gguf"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "alpha.gguf"), filepath.Join(dir, "alias.gguf")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	st, err := store.OpenAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := &registry{byName: map[string]*fakeEngine{}}
+	srv := New(st, engine.Options{})
+	defer srv.Close()
+	srv.open = func(path string, _ engine.Options) (generator, error) {
+		f := &fakeEngine{path: path, frags: []string{"ok"}}
+		reg.put(f)
+		return f, nil
+	}
+	for _, name := range []string{"alpha", "alias", "alpha", "alias"} {
+		eng, release, err := srv.acquire(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := eng.Chat(context.Background(), nil, engine.DefaultGenParams(), nil); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		release()
+	}
+	if n := reg.loadCount(); n != 1 {
+		t.Errorf("one file under two names was loaded %d times, want 1", n)
+	}
+	// and it is unloaded by either name
+	zero := time.Duration(0)
+	if _, _, err := srv.loadOrUnload("alias", &zero); err != nil {
+		t.Fatal(err)
+	}
+	if f := reg.get("alpha"); f == nil || !f.isClosed() {
+		t.Error("keep_alive 0 by the other name left the model loaded")
+	}
+}

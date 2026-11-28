@@ -398,7 +398,7 @@ func (s *Server) acquireOnce(name string) (generator, func(), error) {
 	// An embedding model writes no text. Said before anything is swapped out:
 	// loading it would unload the chat model only to fail.
 	s.mu.Lock()
-	loaded := s.cur != nil && s.cur.path == path
+	loaded := s.curIsLocked(path)
 	s.mu.Unlock()
 	if !loaded {
 		if embeds(path) {
@@ -415,11 +415,11 @@ func (s *Server) acquireOnce(name string) (generator, func(), error) {
 		// fallback runtime means being down without saying so. Retire it and
 		// load a fresh one.
 		if s.cur != nil && s.cur.eng.Broken() {
-			log.Printf("retiring %s: its llama.cpp backend failed fatally", s.cur.path)
+			log.Printf("retiring %s: its engine failed fatally", s.cur.path)
 			s.retireLocked()
 		}
 
-		if s.cur != nil && s.cur.path == path {
+		if s.curIsLocked(path) {
 			l := s.cur
 			l.refs++
 			s.stopIdleLocked()
@@ -462,6 +462,16 @@ func (s *Server) acquireOnce(name string) (generator, func(), error) {
 	s.cur = l
 	s.stopIdleLocked()
 	return e, func() { s.release(l) }, nil
+}
+
+// curIsLocked reports that the model loaded is the file path names. One file
+// has more than one name (runnerSet.same: Ollama's ornith-1.5:35b is a blob,
+// kinfer's ornith-1.5-35b a link to it), and the model loaded under one of
+// them is the model asked for under the other: loading it again for the name
+// stopped every conversation for the seconds a load takes, each time the two
+// callers took turns. Called with s.mu.
+func (s *Server) curIsLocked(path string) bool {
+	return s.cur != nil && (s.cur.path == path || realPath(s.cur.path) == realPath(path))
 }
 
 // openSafely loads a model, a panic in the loading answered as a failed load:
@@ -1059,7 +1069,7 @@ func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
 func (s *Server) residentContext(path string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur == nil || s.cur.path != path {
+	if !s.curIsLocked(path) {
 		return 0
 	}
 	ctx, _ := s.cur.eng.Context()

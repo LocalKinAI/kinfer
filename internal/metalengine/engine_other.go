@@ -13,6 +13,9 @@ import (
 	"github.com/LocalKinAI/kinfer/internal/tools"
 )
 
+// Beside is what kinMetal holds beside a model's weights (see the Mac's file).
+const Beside = 9 << 30
+
 // Usable is false off a Mac.
 func Usable(path string) bool { return false }
 

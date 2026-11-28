@@ -84,7 +84,7 @@ func (s *Server) noteKeepAlive(model string, keepAlive *time.Duration) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur != nil && s.cur.path == path {
+	if s.curIsLocked(path) {
 		s.cur.keepAlive = keepAlive
 	}
 }
@@ -109,7 +109,7 @@ func (s *Server) loadOrUnload(model string, keepAlive *time.Duration) (reason st
 		for s.swapping {
 			s.cond.Wait()
 		}
-		if s.cur != nil && s.cur.path == path {
+		if s.curIsLocked(path) {
 			s.swapping = true
 			s.retireLocked()
 			s.swapping = false

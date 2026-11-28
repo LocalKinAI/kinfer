@@ -58,6 +58,56 @@ import (
 // The family kinMetal is written for.
 const family = "qwen35moe"
 
+// Beside is about what kinMetal holds beside a model's weights: the keys,
+// values and hidden rows of every position of its room (65,536 tokens), its
+// tables, and the buffers a question is read in. Measured with ornith, 21.7 GB
+// of weights: 31 GB wired in all (llama.cpp: 24 to 30, by the room it is given).
+const Beside = 9 << 30
+
+// gaveOut is the models whose kinmetal ended by itself after it had begun to
+// serve (a fault of the GPU, memory taken from under it): llama.cpp reads
+// them for the rest of this process's life. That is a runner's, which ends
+// when its model is unloaded: the next fresh load tries kinMetal again.
+var gaveOut sync.Map // the file, its links followed → when
+
+func realPath(path string) string {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		return r
+	}
+	return path
+}
+
+// room is nil when the GPU has free what kinMetal needs for the model at
+// path. kinMetal takes all it needs or does not run: it does not size itself
+// to what is left, as llama.cpp does, and wiring more than the machine can
+// give stalls the whole of it. A count that is short is read again for a
+// moment: an engine just closed is still in it.
+func room(path string) error {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	var short error
+	for i := 0; i < 20; i++ {
+		d, ok := llama.Accelerator()
+		if !ok {
+			return nil
+		}
+		if short = fits(uint64(st.Size()), d.Free); short == nil {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return short
+}
+
+func fits(weights, free uint64) error {
+	if need := weights + Beside; free < need {
+		return fmt.Errorf("kinMetal needs about %.1f GB of the GPU and %.1f GB is free", float64(need)/1e9, float64(free)/1e9)
+	}
+	return nil
+}
+
 func program() string {
 	if p := os.Getenv("KINFER_METAL_BIN"); p != "" {
 		return p
@@ -82,6 +132,9 @@ func program() string {
 // asked for and there to run.
 func Usable(path string) bool {
 	if os.Getenv("KINFER_METAL") != "1" || program() == "" {
+		return false
+	}
+	if _, out := gaveOut.Load(realPath(path)); out {
 		return false
 	}
 	sh, err := store.ReadShape(path)
@@ -117,7 +170,11 @@ type Engine struct {
 	promptTok atomic.Int64
 	evalTok   atomic.Int64
 	broken    atomic.Bool
-	once      sync.Once
+	// ready once kinmetal has answered; closing once we end it ourselves: a
+	// kinmetal that ends between the two ended by itself (gaveOut)
+	ready   atomic.Bool
+	closing atomic.Bool
+	once    sync.Once
 }
 
 // picture is a picture as the projector read it: its cells' embeddings in a
@@ -144,6 +201,9 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 		return nil, err
 	}
 	if err := llama.Bind(libDir); err != nil {
+		return nil, err
+	}
+	if err := room(path); err != nil {
 		return nil, err
 	}
 	mp := llama.DefaultModelParams()
@@ -202,6 +262,10 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 	}()
 	go func() {
 		e.cmd.Wait()
+		if e.ready.Load() && !e.closing.Load() {
+			gaveOut.Store(realPath(path), time.Now())
+			log.Printf("kinMetal: the engine ended by itself with %s loaded: llama.cpp reads this model until it is next loaded afresh", filepath.Base(path))
+		}
 		e.broken.Store(true)
 	}()
 
@@ -237,6 +301,7 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	e.ready.Store(true)
 	log.Printf("kinMetal: %s ready in %v (%d conversations at once of %d tokens each, or fewer and longer: %d in all; template %s)",
 		filepath.Base(path), time.Since(start).Round(time.Millisecond), e.slots, e.per, e.ctx, e.tpl.Name)
 	return e, nil
@@ -685,6 +750,7 @@ func (e *Engine) Load() (waiting, busy, slots int) {
 // Close ends the kinmetal process and gives its memory back.
 func (e *Engine) Close() {
 	e.once.Do(func() {
+		e.closing.Store(true)
 		if e.stdin != nil {
 			e.stdin.Close()
 		}

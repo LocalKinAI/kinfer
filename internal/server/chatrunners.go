@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/LocalKinAI/kinfer/internal/llama"
+	"github.com/LocalKinAI/kinfer/internal/metalengine"
 	"github.com/LocalKinAI/kinfer/internal/mlxasr"
 	"github.com/LocalKinAI/kinfer/internal/mlxembed"
 	"github.com/LocalKinAI/kinfer/internal/mlximage"
@@ -138,6 +139,11 @@ func (s *Server) need(path string) uint64 {
 		extra = 8 << 30
 	case mlxtts.IsModelDir(path), mlxasr.IsModelDir(path), mlxembed.IsModelDir(path):
 		extra = 1 << 30
+	}
+	// kinMetal holds more beside a model than llama.cpp does, and takes all
+	// of it or does not run: the room made is the room it needs.
+	if metalengine.Usable(path) {
+		extra = max(extra, int64(metalengine.Beside))
 	}
 	return uint64(weights + extra)
 }

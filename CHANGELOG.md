@@ -38,6 +38,28 @@
   stand close. A file of the family that kinMetal cannot read is read by
   llama.cpp as before.
 
+
+### Fixed
+
+- **kinMetal stands back where it cannot run, and llama.cpp reads the
+  model.** Three cases beside the file it cannot read (already so). *No
+  room:* kinMetal takes all it needs or does not run — ornith's 21.7 GB of
+  weights and about 9 beside them — and does not size itself to what is
+  left; where the GPU has less free, llama.cpp reads the model, sized as
+  always (on the 48 GB laptop with another program holding 19 GB: 26 tok/s
+  with the experts in host memory, where kinMetal would have wired 31 GB
+  the machine did not have). The room made before a model starts is the room
+  kinMetal needs, no longer llama.cpp's smaller figure. *An engine that ends
+  by itself:* the reply being written ends with an error, and llama.cpp
+  reads the model from the next request on, until the model is next loaded
+  afresh; before, kinMetal was started again each time.
+- **One file under two names is loaded once.** Ollama's `ornith-1.5:35b` is a
+  file in its store and kinfer's `ornith-1.5-35b` a link to it; they shared a
+  process since v0.7.1, but inside it the model was loaded again each time
+  the name asked for changed. On the Mac Studio the swarm asks by one name
+  and the home by the other: 345 such loads in two weeks, each stopping
+  every conversation for the 2 to 10 seconds a load takes.
+
 ### Fixed — a reply about a picture slowed the replies written beside it
 
 - **A mixture of experts drafts for all its conversations or for none.**
