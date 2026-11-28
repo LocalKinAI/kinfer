@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Added — kinMetal, an engine of our own for one family of model (off unless asked for)
+
+- **ornith-1.5-35b through kinMetal.** kinMetal is an inference engine
+  written for Apple's graphics processors and for one family of model at a
+  time, today `qwen35moe` (ornith): a program of its own, in Rust on Metal
+  (github.com/LocalKinAI/kinmetal, not yet public). kinfer starts it for a
+  model of that family when `KINFER_METAL=1` and the program is there
+  (`KINFER_METAL_BIN`, beside kinfer, or `~/.kinfer/bin/kinmetal`), hands it
+  conversations already written out as the model reads them, and gives back
+  what it writes: turns, thinking and functions stay kinfer's own, and the
+  dialects answer as before. On the Mac Studio, the same requests through
+  the llama.cpp path and through kinMetal: a story 102 → 154 tok/s, JSON
+  143 → 189, a sum with thinking 130 → 190, a function call 142 → 185, a
+  reply about a picture 100–106 → 135–155; a 1,600-token question is read
+  at 2,050 → 2,200. On a MacBook Pro M5 Max: a story 132 → 170, JSON
+  185 → 211, a function call 178 → 209, the question read at 3,240 → 4,110.
+  Checked with the release regression on the Mac Studio, ornith through
+  kinMetal: nothing fails that the llama.cpp path does not fail.
+- **Pictures** are read by the model's projector as before (libmtmd, in
+  kinfer); kinMetal takes the picture's cells where the picture stands, each
+  at its row and column. A picture shown again in a later turn is not read
+  by the projector twice.
+- **A reply held to a format, or drawn with penalties or a top-k of the
+  caller's, is chosen in kinfer**, token by token, with the sampler and the
+  grammar of the llama.cpp path (`sampling.Sampler.Draw`): kinMetal says what
+  may follow and is told what does. 140 tok/s.
+- **Room** is 65,536 tokens in all, as the llama.cpp path's: shared out among
+  the conversations at once (four of 16,384), and shared out anew, fewer and
+  longer, for a conversation too long for its share. `-ctx` is a
+  conversation's share.
+- What it costs: about 31 GB of memory with the model loaded against 24, and
+  on the Mac Studio 3.6 s to load again after idling against 2–3. Replies
+  are not word for word the llama.cpp path's: they part where two words
+  stand close. A file of the family that kinMetal cannot read is read by
+  llama.cpp as before.
+
 ### Fixed — a reply about a picture slowed the replies written beside it
 
 - **A mixture of experts drafts for all its conversations or for none.**

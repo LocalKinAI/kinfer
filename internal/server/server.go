@@ -28,6 +28,7 @@ import (
 
 	"github.com/LocalKinAI/kinfer/internal/chat"
 	"github.com/LocalKinAI/kinfer/internal/engine"
+	"github.com/LocalKinAI/kinfer/internal/metalengine"
 	"github.com/LocalKinAI/kinfer/internal/mlxasr"
 	"github.com/LocalKinAI/kinfer/internal/mlxembed"
 	"github.com/LocalKinAI/kinfer/internal/mlxengine"
@@ -164,6 +165,17 @@ func openEngine(path string, opts engine.Options) (generator, error) {
 	}
 	if mlxengine.IsModelDir(path) {
 		return mlxengine.Open(path, opts)
+	}
+	// kinMetal, our own engine for Apple's GPUs, where it is asked for and the
+	// model is of a family it is written for (metalengine).
+	if metalengine.Usable(path) {
+		// A file of the family that kinMetal cannot read (other quantizations
+		// than it knows) is read by llama.cpp as before.
+		e, err := metalengine.Open(path, opts)
+		if err == nil {
+			return e, nil
+		}
+		log.Printf("kinMetal could not open %s (%v): llama.cpp reads it", filepath.Base(path), err)
 	}
 	return engine.Open(path, opts)
 }

@@ -96,6 +96,9 @@ type Sampler struct {
 	redrawn                  int
 	nVocab                   int32
 	cur                      []llama.TokenData // allocated once held
+	// ids are the tokens a draw's logits belong to, when they are not one for
+	// every token of the vocabulary in order (DrawFrom)
+	ids []llama.Token
 }
 
 // NoToken is no token: a Grammar's think block, where the model has none.
@@ -187,6 +190,29 @@ func (s *Sampler) Sample(ctx llama.Context, idx int32) llama.Token {
 	return tok
 }
 
+// Draw is Sample for an engine that is not llama.cpp's: the next token from
+// a row of logits, one for every token of the vocabulary, through the same
+// chain and the same grammar.
+func (s *Sampler) Draw(logits []float32) llama.Token {
+	if s.held {
+		return s.drawHeld(logits)
+	}
+	tok := s.pick(logits, false)
+	llama.SamplerAccept(s.chain, tok)
+	s.saw(tok)
+	return tok
+}
+
+// DrawFrom is Draw from the likeliest tokens only: ids and what each may,
+// likeliest first. It is exact for a greedy draw and for a top-k no wider
+// than the list. NoToken means the grammar rules out every one of them, and
+// nothing was drawn: the caller draws again from the whole row.
+func (s *Sampler) DrawFrom(ids []llama.Token, logits []float32) llama.Token {
+	s.ids = ids
+	defer func() { s.ids = nil }()
+	return s.Draw(logits)
+}
+
 // saw follows a token drawn freely: a think block's open or close, or the
 // grammar's trigger, which it takes as the first of its text.
 func (s *Sampler) saw(tok llama.Token) {
@@ -261,7 +287,9 @@ func (s *Sampler) drawHeld(logits []float32) llama.Token {
 	one := llama.TokenData{ID: tok, Logit: 1}
 	llama.SamplerApply(s.grammar, &llama.TokenDataArray{Data: &one, Size: 1, Selected: -1})
 	if math.IsInf(float64(one.Logit), -1) {
-		tok = s.pick(logits, true)
+		if tok = s.pick(logits, true); tok == NoToken {
+			return NoToken // none of a short list will do
+		}
 		s.redrawn++
 	}
 	llama.SamplerAccept(s.chain, tok)
@@ -276,11 +304,28 @@ func (s *Sampler) pick(logits []float32, grammarFirst bool) llama.Token {
 		s.cur = make([]llama.TokenData, len(logits))
 	}
 	for i, l := range logits {
-		s.cur[i] = llama.TokenData{ID: llama.Token(i), Logit: l}
+		id := llama.Token(i)
+		if s.ids != nil {
+			id = s.ids[i]
+		}
+		s.cur[i] = llama.TokenData{ID: id, Logit: l}
 	}
 	arr := llama.TokenDataArray{Data: &s.cur[0], Size: uint64(len(s.cur)), Selected: -1}
 	if grammarFirst {
 		llama.SamplerApply(s.grammar, &arr)
+		if s.ids != nil {
+			// a short list may hold nothing the grammar allows
+			any := false
+			for _, c := range unsafe.Slice(arr.Data, arr.Size) {
+				if !math.IsInf(float64(c.Logit), -1) {
+					any = true
+					break
+				}
+			}
+			if !any {
+				return NoToken
+			}
+		}
 	}
 	llama.SamplerApply(s.chain, &arr)
 	return unsafe.Slice(arr.Data, arr.Size)[arr.Selected].ID

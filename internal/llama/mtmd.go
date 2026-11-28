@@ -81,6 +81,20 @@ var (
 	mtmdHelperNTokens        func(chunks uintptr) uint64
 	mtmdHelperNPos           func(chunks uintptr) int32
 	mtmdHelperEvalChunks     func(m Mtmd, lctx Context, chunks uintptr, nPast, seq, nBatch int32, logitsLast bool, newNPast *int32) int32
+
+	// The chunks one by one, and a picture's embeddings by themselves: for an
+	// engine that is not llama.cpp's (see MediaPrompt.Parts). Bound apart
+	// from the rest, so that a libmtmd without them still reads pictures.
+	mtmdInputChunksSize     func(chunks uintptr) uint64
+	mtmdInputChunksGet      func(chunks uintptr, i uint64) uintptr
+	mtmdInputChunkGetType   func(chunk uintptr) int32
+	mtmdInputChunkTextToks  func(chunk uintptr, n *uint64) *int32
+	mtmdInputChunkImageToks func(chunk uintptr) uintptr
+	mtmdInputChunkNTokens   func(chunk uintptr) uint64
+	mtmdImageTokensNx       func(image uintptr) uint64
+	mtmdImageTokensNy       func(image uintptr) uint64
+	mtmdEncodeChunk         func(m Mtmd, chunk uintptr) int32
+	mtmdGetOutputEmbd       func(m Mtmd) *float32
 )
 
 // bindMtmd loads libmtmd beside libllama, best-effort as libggml-rpc is: a
@@ -111,6 +125,26 @@ func bindMtmd(dir string) {
 	} {
 		if err := register(b.fn, lib, b.name); err != nil {
 			mtmdInitFromFile = nil // all or nothing
+			return
+		}
+	}
+	for _, b := range []struct {
+		fn   any
+		name string
+	}{
+		{&mtmdInputChunksSize, "mtmd_input_chunks_size"},
+		{&mtmdInputChunksGet, "mtmd_input_chunks_get"},
+		{&mtmdInputChunkGetType, "mtmd_input_chunk_get_type"},
+		{&mtmdInputChunkTextToks, "mtmd_input_chunk_get_tokens_text"},
+		{&mtmdInputChunkImageToks, "mtmd_input_chunk_get_tokens_image"},
+		{&mtmdInputChunkNTokens, "mtmd_input_chunk_get_n_tokens"},
+		{&mtmdImageTokensNx, "mtmd_image_tokens_get_nx"},
+		{&mtmdImageTokensNy, "mtmd_image_tokens_get_ny"},
+		{&mtmdEncodeChunk, "mtmd_encode_chunk"},
+		{&mtmdGetOutputEmbd, "mtmd_get_output_embd"},
+	} {
+		if err := register(b.fn, lib, b.name); err != nil {
+			mtmdEncodeChunk = nil // all or nothing
 			return
 		}
 	}
@@ -234,6 +268,79 @@ func (p *MediaPrompt) Free() {
 		mtmdInputChunksFree(p.chunks)
 		p.chunks = 0
 	}
+}
+
+// MediaPart is one chunk of a MediaPrompt, in the prompt's order: text as its
+// tokens, or a picture as the cells it takes — Across by Down of them, row
+// after row — each of which the projector gives an embedding (EncodeMedia).
+type MediaPart struct {
+	Tokens       []int32
+	Across, Down int
+	chunk        uintptr
+}
+
+// Picture says whether the part is a picture.
+func (p MediaPart) Picture() bool { return p.Tokens == nil }
+
+// EncodesAlone says whether this build's libmtmd gives a picture's embeddings
+// by themselves, for an engine other than llama.cpp's to read.
+func EncodesAlone() bool { return SeesPictures() && mtmdEncodeChunk != nil }
+
+// Parts lists the prompt's chunks. They are the prompt's own: not to be used
+// after Free. Sound is refused: only text and pictures are laid out here.
+func (p *MediaPrompt) Parts() ([]MediaPart, error) {
+	if !EncodesAlone() {
+		return nil, fmt.Errorf("this build's libmtmd does not give a picture's embeddings by themselves")
+	}
+	n := mtmdInputChunksSize(p.chunks)
+	parts := make([]MediaPart, 0, n)
+	for i := uint64(0); i < n; i++ {
+		c := mtmdInputChunksGet(p.chunks, i)
+		switch mtmdInputChunkGetType(c) {
+		case 0:
+			var k uint64
+			first := mtmdInputChunkTextToks(c, &k)
+			toks := make([]int32, k)
+			if k > 0 {
+				copy(toks, unsafe.Slice(first, k))
+			}
+			parts = append(parts, MediaPart{Tokens: toks})
+		case 1:
+			img := mtmdInputChunkImageToks(c)
+			if img == 0 {
+				return nil, fmt.Errorf("a picture has no cells")
+			}
+			nx, ny := int(mtmdImageTokensNx(img)), int(mtmdImageTokensNy(img))
+			if nx <= 0 || ny <= 0 || nx*ny != int(mtmdInputChunkNTokens(c)) {
+				return nil, fmt.Errorf("a picture of %d cells is not laid out %d by %d", mtmdInputChunkNTokens(c), nx, ny)
+			}
+			parts = append(parts, MediaPart{Across: nx, Down: ny, chunk: c})
+		default:
+			return nil, fmt.Errorf("sound is not read this way")
+		}
+	}
+	return parts, nil
+}
+
+// EncodeMedia runs the projector over a picture and returns its cells'
+// embeddings, width floats each, row after row. One picture at a time: the
+// projector keeps its result in itself.
+func EncodeMedia(m Mtmd, part MediaPart, width int) ([]float32, error) {
+	if !part.Picture() || part.chunk == 0 {
+		return nil, fmt.Errorf("not a picture")
+	}
+	var rc int32
+	onComputeThread(func() { rc = mtmdEncodeChunk(m, part.chunk) })
+	if rc != 0 {
+		return nil, fmt.Errorf("a picture could not be read by the projector (code %d)", rc)
+	}
+	out := mtmdGetOutputEmbd(m)
+	if out == nil {
+		return nil, fmt.Errorf("the projector gave nothing for a picture")
+	}
+	v := make([]float32, part.Across*part.Down*width)
+	copy(v, unsafe.Slice(out, len(v)))
+	return v, nil
 }
 
 // EvalMedia reads p into lctx as sequence seq from its start, text in passes
