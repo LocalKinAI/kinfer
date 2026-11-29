@@ -187,59 +187,17 @@ func Usable(path string) bool {
 	return false
 }
 
-// flashOurs: kinMetal takes Flash-Next where the GPU cannot hold its file,
-// which is where it is the faster engine. Measured with the IQ3_S pack: on
-// the 48 GB MacBook Pro (40 GB of GPU) it writes 33-36 tok/s against
-// llama.cpp's 26-31 with experts in host memory; on the 96 GB Mac Studio, where
-// llama.cpp keeps all of it on the GPU, llama.cpp writes 43 and reads 750 tok/s
-// against kinMetal's 37-39 and 650 (the same experts all in its arena).
-// KINFER_METAL_FLASH=1 or 0 says it outright.
+// flashOurs: kinMetal takes Flash-Next wherever it runs. Measured with the
+// IQ3_S pack and kinMetal 926a28d: on the 48 GB MacBook Pro (40 GB of GPU,
+// experts from the SSD) it writes 33-40 tok/s against llama.cpp's 26-31 with
+// experts in host memory; on the 96 GB Mac Studio, where llama.cpp keeps all
+// of it on the GPU, a story 47.8 and thinking 49.8 tok/s against 44.7 and
+// 45.6, prompts of 866-7,495 tokens read 734-792 against 657-754 (one of 672
+// tokens 701 against 730). Where it cannot start (too little room for its
+// experts) llama.cpp reads the model, as for any model kinMetal stands back
+// from. KINFER_METAL_FLASH=0 gives it to llama.cpp.
 func flashOurs(path string) bool {
-	switch os.Getenv("KINFER_METAL_FLASH") {
-	case "1":
-		return true
-	case "0":
-		return false
-	}
-	// (the GPU is read through llama.cpp's library, which may not be bound yet
-	// in this process: a runner asks this before it loads anything)
-	libDir, err := nativelib.Prepare()
-	if err != nil || llama.Bind(libDir) != nil {
-		return false
-	}
-	d, ok := llama.Accelerator()
-	if !ok {
-		return false
-	}
-	return larger(shardBytes(path), d.Total)
-}
-
-// larger: a file of `bytes` does not fit on a GPU of `total` with a
-// conversation and llama.cpp's buffers beside it.
-func larger(bytes, total uint64) bool {
-	return bytes+(6<<30) > total
-}
-
-// shardBytes is the size of the model at path, all its shards
-// ("-00001-of-00002.gguf" and the rest beside it).
-func shardBytes(path string) uint64 {
-	files := []string{path}
-	if i := strings.LastIndex(path, "-00001-of-"); i >= 0 {
-		tail := path[i+len("-00001-of-"):]
-		if n, err := strconv.Atoi(strings.TrimSuffix(tail, ".gguf")); err == nil && n > 1 {
-			files = files[:0]
-			for k := 1; k <= n; k++ {
-				files = append(files, fmt.Sprintf("%s-%05d-of-%s", path[:i], k, tail))
-			}
-		}
-	}
-	var sum uint64
-	for _, f := range files {
-		if st, err := os.Stat(f); err == nil {
-			sum += uint64(st.Size())
-		}
-	}
-	return sum
+	return os.Getenv("KINFER_METAL_FLASH") != "0"
 }
 
 // Engine is a model in a kinmetal process.

@@ -48,12 +48,17 @@
   model's picture reader is not loaded for it); the room it makes before it
   starts is the engine's own start (20 GiB: dense weights, a conversation, its
   buffers, an arena of 8 GB at least), not the file's size, and the engine
-  takes what is free beyond that for the arena, at most half the machine's
-  memory. It takes Flash-Next only where the GPU cannot hold the file
-  (`KINFER_METAL_FLASH=1` or `0` says otherwise): on the 96 GB Mac Studio,
-  where llama.cpp keeps the whole model on the GPU, llama.cpp writes 43 tok/s
-  and reads 750 against kinMetal's 37-39 and 650, so it keeps it there. Where
-  it cannot start, llama.cpp reads the model as before. On the
+  takes what is free beyond that for the arena: half the machine's memory, or
+  room for every expert where they fit in 60% of it (52 GB on the 96 GB Mac
+  Studio, read in before the first question: ready in 8-9 s). It takes
+  Flash-Next wherever it runs (`KINFER_METAL_FLASH=0`: llama.cpp): with
+  kinMetal 926a28d, on the Mac Studio, where llama.cpp keeps the whole model
+  on the GPU, a 400-token story is written at 47.8 tok/s against llama.cpp's
+  44.7, thinking at 49.8 against 45.6, prompts of 866 to 7,495 tokens read at
+  734-792 against 657-754 (one of 672 tokens at 701 against 730), the first
+  answer after a load in 12 s against 24, the replies the same but for
+  float-order differences. Where it cannot start, llama.cpp reads the model as
+  before. On the
   MacBook Pro M5 Max the same nine requests through both paths gave the same
   replies but for float-order differences (an answer, JSON held to a schema,
   thinking, a 4,835-token question; a story the same for its first words);

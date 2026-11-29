@@ -3,7 +3,6 @@
 package metalengine
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,22 +68,13 @@ func TestFlashNextNeedsItsStartNotItsFile(t *testing.T) {
 
 // Flash-Next goes to kinMetal where the GPU cannot hold its file (the laptop),
 // and stays with llama.cpp where it can (the Mac Studio).
-func TestFlashNextGoesWhereTheGPUCannotHoldIt(t *testing.T) {
-	const file = 83_617_662_656 // the IQ3_S pack's two shards
-	if !larger(file, 40_200_000_000) {
-		t.Error("the 48 GB laptop's 40 GB of GPU holds an 84 GB file?")
+func TestFlashNextIsKinMetalsUnlessSaidOtherwise(t *testing.T) {
+	t.Setenv("KINFER_METAL_FLASH", "")
+	if !flashOurs("/any/Qwen3.8-Flash-Next-00001-of-00002.gguf") {
+		t.Error("Flash-Next not kinMetal's by default")
 	}
-	if larger(file, 94_500_000_000) {
-		t.Error("the Mac Studio's 94.5 GB of GPU does not hold an 84 GB file?")
-	}
-	dir := t.TempDir()
-	for k, n := range []int{3, 5} {
-		p := filepath.Join(dir, fmt.Sprintf("m-%05d-of-00002.gguf", k+1))
-		if err := os.WriteFile(p, make([]byte, n), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := shardBytes(filepath.Join(dir, "m-00001-of-00002.gguf")); got != 8 {
-		t.Errorf("two shards of 3 and 5 bytes: %d", got)
+	t.Setenv("KINFER_METAL_FLASH", "0")
+	if flashOurs("/any/Qwen3.8-Flash-Next-00001-of-00002.gguf") {
+		t.Error("KINFER_METAL_FLASH=0 did not give it to llama.cpp")
 	}
 }
