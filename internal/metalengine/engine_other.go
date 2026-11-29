@@ -16,6 +16,9 @@ import (
 // Beside is what kinMetal holds beside a model's weights (see the Mac's file).
 const Beside = 9 << 30
 
+// Need is what kinMetal needs of the GPU for a model: nothing off a Mac.
+func Need(path string) uint64 { return 0 }
+
 // Usable is false off a Mac.
 func Usable(path string) bool { return false }
 

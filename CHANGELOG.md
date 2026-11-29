@@ -39,6 +39,32 @@
   llama.cpp as before.
 
 
+- **Qwen3.8-Flash-Next through kinMetal too.** The same program now holds a
+  second engine, chosen by the model in the file (family `qwen4exp`): the
+  dense weights on the GPU, the routed experts in an arena read from the SSD
+  as tokens ask for them, so a 48 GB machine runs the 84 GB model. kinfer
+  starts it as it starts ornith's (`KINFER_METAL=1`), one conversation at a
+  time of 32,768 tokens (`-ctx` says otherwise), its pictures not read (the
+  model's picture reader is not loaded for it); the room it makes before it
+  starts is the engine's own start (20 GiB: dense weights, a conversation, its
+  buffers, an arena of 8 GB at least), not the file's size, and the engine
+  takes what is free beyond that for the arena, at most half the machine's
+  memory. It takes Flash-Next only where the GPU cannot hold the file
+  (`KINFER_METAL_FLASH=1` or `0` says otherwise): on the 96 GB Mac Studio,
+  where llama.cpp keeps the whole model on the GPU, llama.cpp writes 43 tok/s
+  and reads 750 against kinMetal's 37-39 and 650, so it keeps it there. Where
+  it cannot start, llama.cpp reads the model as before. On the
+  MacBook Pro M5 Max the same nine requests through both paths gave the same
+  replies but for float-order differences (an answer, JSON held to a schema,
+  thinking, a 4,835-token question; a story the same for its first words);
+  through kinfer, kinMetal wrote a 400-token story at 30.6-32.7 tok/s against
+  llama.cpp's 30.8-31.2 (about the same: a new topic's experts are read from
+  the SSD as it goes), read the long question at 706-907 against 609-714, gave
+  its first answer after a load in 4.9-6.9 s against 19-20.5, a second turn in
+  1.0-1.3 against 1.6 s. Every model of the laptop answered through it (13 of
+  13); on the Mac Studio nine requests to each of ornith and Flash-Next gave
+  the same replies before and after.
+
 ### Fixed
 
 - **kinMetal stands back where it cannot run, and llama.cpp reads the

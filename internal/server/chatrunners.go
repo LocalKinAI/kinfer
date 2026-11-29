@@ -140,10 +140,11 @@ func (s *Server) need(path string) uint64 {
 	case mlxtts.IsModelDir(path), mlxasr.IsModelDir(path), mlxembed.IsModelDir(path):
 		extra = 1 << 30
 	}
-	// kinMetal holds more beside a model than llama.cpp does, and takes all
-	// of it or does not run: the room made is the room it needs.
+	// kinMetal takes all it needs or does not run: the room made is the room
+	// it needs (more beside ornith's weights than llama.cpp holds; for
+	// Flash-Next, whose experts it reads from the SSD, far less than the file).
 	if metalengine.Usable(path) {
-		extra = max(extra, int64(metalengine.Beside))
+		return metalengine.Need(path)
 	}
 	return uint64(weights + extra)
 }

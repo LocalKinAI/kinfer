@@ -55,8 +55,39 @@ import (
 	"github.com/LocalKinAI/kinfer/internal/tools"
 )
 
-// The family kinMetal is written for.
-const family = "qwen35moe"
+// The families kinMetal is written for: ornith's, and Qwen3.8-Flash-Next's
+// (an engine of its own in the same program, its experts read from the SSD).
+const (
+	famOrnith = "qwen35moe"
+	famFlash  = "qwen4exp"
+)
+
+// FlashNeed is what kinMetal must have of the GPU to start Flash-Next: its
+// dense weights (4.6 GB), a conversation's room (2 GB at 32,768 tokens), the
+// buffers a prompt is read in (3.5 GB) and an arena of 8 GB at least for its
+// experts. It takes what is free beyond that for the arena, up to half the
+// machine's memory: on the 48 GB MacBook Pro 24 GB, where every token then
+// reads some ten experts from the SSD; on a machine that holds them all, none.
+const FlashNeed = 20 << 30
+
+func archOf(path string) string {
+	if sh, err := store.ReadShape(path); err == nil {
+		return sh.Arch
+	}
+	return ""
+}
+
+// Need is about what kinMetal needs of the GPU for the model at path.
+func Need(path string) uint64 {
+	if archOf(path) == famFlash {
+		return FlashNeed
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return uint64(st.Size()) + Beside
+}
 
 // Beside is about what kinMetal holds beside a model's weights: the keys,
 // values and hidden rows of every position of its room (65,536 tokens), its
@@ -88,12 +119,18 @@ func room(path string) error {
 		return nil
 	}
 	var short error
+	flash := archOf(path) == famFlash
 	for i := 0; i < 20; i++ {
 		d, ok := llama.Accelerator()
 		if !ok {
 			return nil
 		}
-		if short = fits(uint64(st.Size()), d.Free); short == nil {
+		if flash {
+			short = enough(FlashNeed, d.Free)
+		} else {
+			short = fits(uint64(st.Size()), d.Free)
+		}
+		if short == nil {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -102,7 +139,11 @@ func room(path string) error {
 }
 
 func fits(weights, free uint64) error {
-	if need := weights + Beside; free < need {
+	return enough(weights+Beside, free)
+}
+
+func enough(need, free uint64) error {
+	if free < need {
 		return fmt.Errorf("kinMetal needs about %.1f GB of the GPU and %.1f GB is free", float64(need)/1e9, float64(free)/1e9)
 	}
 	return nil
@@ -137,8 +178,68 @@ func Usable(path string) bool {
 	if _, out := gaveOut.Load(realPath(path)); out {
 		return false
 	}
-	sh, err := store.ReadShape(path)
-	return err == nil && sh.Arch == family
+	switch archOf(path) {
+	case famOrnith:
+		return true
+	case famFlash:
+		return flashOurs(path)
+	}
+	return false
+}
+
+// flashOurs: kinMetal takes Flash-Next where the GPU cannot hold its file,
+// which is where it is the faster engine. Measured with the IQ3_S pack: on
+// the 48 GB MacBook Pro (40 GB of GPU) it writes 33-36 tok/s against
+// llama.cpp's 26-31 with experts in host memory; on the 96 GB Mac Studio, where
+// llama.cpp keeps all of it on the GPU, llama.cpp writes 43 and reads 750 tok/s
+// against kinMetal's 37-39 and 650 (the same experts all in its arena).
+// KINFER_METAL_FLASH=1 or 0 says it outright.
+func flashOurs(path string) bool {
+	switch os.Getenv("KINFER_METAL_FLASH") {
+	case "1":
+		return true
+	case "0":
+		return false
+	}
+	// (the GPU is read through llama.cpp's library, which may not be bound yet
+	// in this process: a runner asks this before it loads anything)
+	libDir, err := nativelib.Prepare()
+	if err != nil || llama.Bind(libDir) != nil {
+		return false
+	}
+	d, ok := llama.Accelerator()
+	if !ok {
+		return false
+	}
+	return larger(shardBytes(path), d.Total)
+}
+
+// larger: a file of `bytes` does not fit on a GPU of `total` with a
+// conversation and llama.cpp's buffers beside it.
+func larger(bytes, total uint64) bool {
+	return bytes+(6<<30) > total
+}
+
+// shardBytes is the size of the model at path, all its shards
+// ("-00001-of-00002.gguf" and the rest beside it).
+func shardBytes(path string) uint64 {
+	files := []string{path}
+	if i := strings.LastIndex(path, "-00001-of-"); i >= 0 {
+		tail := path[i+len("-00001-of-"):]
+		if n, err := strconv.Atoi(strings.TrimSuffix(tail, ".gguf")); err == nil && n > 1 {
+			files = files[:0]
+			for k := 1; k <= n; k++ {
+				files = append(files, fmt.Sprintf("%s-%05d-of-%s", path[:i], k, tail))
+			}
+		}
+	}
+	var sum uint64
+	for _, f := range files {
+		if st, err := os.Stat(f); err == nil {
+			sum += uint64(st.Size())
+		}
+	}
+	return sum
 }
 
 // Engine is a model in a kinmetal process.
@@ -228,6 +329,15 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 		e.per = min(max(opts.ContextSize, 2048), 131072/e.slots) / 64 * 64
 	}
 	e.ctx = e.per * e.slots
+	flash := archOf(path) == famFlash
+	if flash {
+		// one conversation at a time, of 32,768 tokens (-ctx: as many as it says)
+		e.slots, e.per = 1, 32768
+		if opts.ContextSize > 0 {
+			e.per = min(max(opts.ContextSize, 2048), 131072) / 64 * 64
+		}
+		e.ctx = e.per
+	}
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -270,7 +380,7 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 	}()
 
 	// (the projector is loaded while kinmetal gets ready)
-	if opts.Projector != "" {
+	if opts.Projector != "" && !flash {
 		if !llama.EncodesAlone() {
 			log.Printf("kinMetal: pictures: this build's libmtmd cannot read them for it; the model reads text only")
 		} else if e.mtmd = llama.LoadProjector(opts.Projector, model, 0); e.mtmd == 0 {

@@ -3,6 +3,7 @@
 package metalengine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,5 +51,40 @@ func TestAModelWhoseEngineGaveOutIsNotUsable(t *testing.T) {
 	}
 	if Usable(blob) || Usable(link) {
 		t.Error("a model whose engine gave out is still given to kinMetal")
+	}
+}
+
+// Flash-Next needs its fixed start of the GPU, whatever the size of its file.
+func TestFlashNextNeedsItsStartNotItsFile(t *testing.T) {
+	if err := enough(FlashNeed, FlashNeed); err != nil {
+		t.Errorf("just enough free: %v", err)
+	}
+	if err := enough(FlashNeed, FlashNeed-1); err == nil {
+		t.Error("a byte short, and it was let in")
+	}
+	if FlashNeed > 24<<30 || FlashNeed < 16<<30 {
+		t.Errorf("FlashNeed %d: the 48 GB laptop's 40 GB of GPU must hold it beside a 24 GB arena's other half", FlashNeed)
+	}
+}
+
+// Flash-Next goes to kinMetal where the GPU cannot hold its file (the laptop),
+// and stays with llama.cpp where it can (the Mac Studio).
+func TestFlashNextGoesWhereTheGPUCannotHoldIt(t *testing.T) {
+	const file = 83_617_662_656 // the IQ3_S pack's two shards
+	if !larger(file, 40_200_000_000) {
+		t.Error("the 48 GB laptop's 40 GB of GPU holds an 84 GB file?")
+	}
+	if larger(file, 94_500_000_000) {
+		t.Error("the Mac Studio's 94.5 GB of GPU does not hold an 84 GB file?")
+	}
+	dir := t.TempDir()
+	for k, n := range []int{3, 5} {
+		p := filepath.Join(dir, fmt.Sprintf("m-%05d-of-00002.gguf", k+1))
+		if err := os.WriteFile(p, make([]byte, n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := shardBytes(filepath.Join(dir, "m-00001-of-00002.gguf")); got != 8 {
+		t.Errorf("two shards of 3 and 5 bytes: %d", got)
 	}
 }
