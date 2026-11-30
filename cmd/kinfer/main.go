@@ -288,10 +288,24 @@ func cmdRun(args []string) error {
 		return err
 	}
 
+	// The model is loaded before the prompt, as `ollama run` does, and the
+	// line says which engine took it, where its weights are and how fast it
+	// has written on this machine: the same model through kinMetal and through
+	// llama.cpp with experts in host memory differ several times over.
+	var note string
+	if *stats {
+		if l, err := loadModel(ctx, base, model); err == nil {
+			note = l.line(model, time.Now())
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+
 	if prompt == "" {
 		stop() // the REPL takes Ctrl-C a reply at a time
-		return repl(base, model, *system, *maxTok, *stats)
+		return repl(base, model, *system, *maxTok, *stats, note)
 	}
+	printNote(note)
 
 	var msgs []clientMsg
 	if *system != "" {
@@ -392,6 +406,8 @@ func cmdPS(args []string) error {
 			Name      string     `json:"name"`
 			Size      int64      `json:"size"`
 			ExpiresAt *time.Time `json:"expires_at"`
+			Engine    string     `json:"engine"`
+			Where     string     `json:"engine_where"`
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
@@ -402,8 +418,12 @@ func cmdPS(args []string) error {
 		return nil
 	}
 
-	fmt.Printf("%-44s %10s  %s\n", "NAME", "SIZE", "UNTIL")
+	fmt.Printf("%-44s %10s  %-12s %s\n", "NAME", "SIZE", "UNTIL", "ENGINE")
 	for _, m := range out.Models {
+		engine := m.Engine
+		if m.Where != "" {
+			engine += ", " + m.Where
+		}
 		until := "no expiry"
 		if m.ExpiresAt != nil {
 			if d := time.Until(*m.ExpiresAt); d > 0 {
@@ -412,7 +432,7 @@ func cmdPS(args []string) error {
 				until = "expiring"
 			}
 		}
-		fmt.Printf("%-44s %10s  %s\n", m.Name, store.HumanSize(m.Size), until)
+		fmt.Printf("%-44s %10s  %-12s %s\n", m.Name, store.HumanSize(m.Size), until, engine)
 	}
 	return nil
 }

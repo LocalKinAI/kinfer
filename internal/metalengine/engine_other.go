@@ -46,4 +46,5 @@ func (e *Engine) Reuse() (tokens int64, entries int)                            
 func (e *Engine) ToolGrammar() (held, redrawn int64)                               { return 0, 0 }
 func (e *Engine) Context() (perSlot, most int)                                     { return 0, 0 }
 func (e *Engine) Load() (waiting, busy, slots int)                                 { return 0, 0, 0 }
+func (e *Engine) Kind() engine.Kind                                                { return engine.Kind{Engine: "kinMetal"} }
 func (e *Engine) Close()                                                           {}

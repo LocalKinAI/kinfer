@@ -107,7 +107,19 @@ func (rt *retrying) swap() error {
 // for a model that fails however it is placed.
 const maxReloads = 2
 
+// ChatFull is every reply a server writes, so the speed each reply was written
+// at is kept here (speeds.go).
 func (rt *retrying) ChatFull(ctx context.Context, msgs []chat.Message, p engine.GenParams, onToken func(string)) (string, engine.Stats, error) {
+	eng := rt.current()
+	_, before, _ := eng.Load()
+	text, st, err := rt.chatFull(ctx, msgs, p, onToken)
+	if err == nil && rt.current() == eng {
+		rt.s.noteSpeed(eng, before, st)
+	}
+	return text, st, err
+}
+
+func (rt *retrying) chatFull(ctx context.Context, msgs []chat.Message, p engine.GenParams, onToken func(string)) (string, engine.Stats, error) {
 	text, st, err := rt.current().ChatFull(ctx, msgs, p, onToken)
 	for reloads := 0; reloads < maxReloads && ctx.Err() == nil; reloads++ {
 		switch {

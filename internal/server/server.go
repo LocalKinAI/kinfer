@@ -47,6 +47,10 @@ type Server struct {
 	// stats are what /metrics reports.
 	stats counters
 
+	// speeds are the replies' written speeds on this machine, kept beside the
+	// models (~/.kinfer/speeds) by engine and placement: see speeds.go.
+	speeds *speedBook
+
 	// Exactly one model stays resident. A 7B model is several GB, so keeping a
 	// map of them would exhaust memory on the laptops kinfer targets; loading is
 	// fast enough (0.5s for a 0.5B, a few seconds for a 7B) that swapping on
@@ -185,6 +189,9 @@ func New(s *store.Store, opts engine.Options) *Server {
 	srv := &Server{store: s, opts: opts, open: openEngine, openEmbed: openEmbedder,
 		speech: SpeechOff, speechDefaults: SpeechModels()}
 	srv.cond = sync.NewCond(&srv.mu)
+	if s != nil {
+		srv.speeds = &speedBook{dir: filepath.Join(filepath.Dir(s.Root()), "speeds")}
+	}
 	name := srv.storeName
 	nameOfPath.Store(&name)
 	srv.runners = &runnerSet{byPath: map[string]*runner{}, keepAlive: 5 * time.Minute, start: srv.startRunner}
@@ -933,6 +940,9 @@ func (s *Server) handlePS(w http.ResponseWriter, r *http.Request) {
 		// can have (kinfer's own): see engine.Engine.Context.
 		ContextLength int `json:"context_length,omitempty"`
 		ContextMax    int `json:"context_max,omitempty"`
+		// The engine, where the weights are, the speeds measured here, the
+		// replies waiting and being written: speeds.go.
+		*engineView
 	}
 
 	type resident struct {
@@ -940,15 +950,16 @@ func (s *Server) handlePS(w http.ResponseWriter, r *http.Request) {
 		expiry    time.Time
 		lazy      int64
 		ctx, most int
+		eng       generator // the chat model's, for its engineView
 	}
 	var held []resident
 	s.mu.Lock()
 	if s.cur != nil {
 		ctx, most := s.cur.eng.Context()
-		held = append(held, resident{s.cur.path, s.expiry, s.cur.lazy, ctx, most})
+		held = append(held, resident{s.cur.path, s.expiry, s.cur.lazy, ctx, most, s.cur.eng})
 	}
 	if s.emb != nil {
-		held = append(held, resident{s.emb.path, s.embExpiry, 0, 0, 0})
+		held = append(held, resident{s.emb.path, s.embExpiry, 0, 0, 0, nil})
 	}
 	s.mu.Unlock()
 	for _, r := range s.runners.loaded() { // speech and picture models, each in its runner
@@ -964,6 +975,9 @@ func (s *Server) handlePS(w http.ResponseWriter, r *http.Request) {
 	for _, h := range held {
 		path, expiry, lazy := h.path, h.expiry, h.lazy
 		e := entry{Name: modelName(path), Model: modelName(path), ContextLength: h.ctx, ContextMax: h.most}
+		if h.eng != nil {
+			e.engineView = s.viewOf(h.eng)
+		}
 		if fi, err := os.Stat(path); err == nil {
 			e.Size = fi.Size()
 		}

@@ -216,6 +216,7 @@ type Engine struct {
 	per   int // and of one when every seat is taken
 	slots int
 	http  *http.Client
+	flash bool // Qwen3.8-Flash-Next: its experts in an arena, read from the SSD as needed
 
 	// The projector a model with pictures reads them through, and the last
 	// pictures it read: a conversation shows its pictures again with every
@@ -288,6 +289,7 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 	}
 	e.ctx = e.per * e.slots
 	flash := archOf(path) == famFlash
+	e.flash = flash
 	if flash {
 		// one conversation at a time, of 32,768 tokens (-ctx: as many as it says)
 		e.slots, e.per = 1, 32768
@@ -808,6 +810,15 @@ func (e *Engine) Reuse() (tokens int64, entries int) { return 0, 0 }
 func (e *Engine) ToolGrammar() (held, redrawn int64) { return 0, 0 }
 func (e *Engine) Context() (perSlot, most int)       { return e.per, e.ctx }
 func (e *Engine) Path() string                       { return e.path }
+
+// Kind is kinMetal: all of ornith on the GPU (it does not open a model that
+// does not fit, llama.cpp does), Flash-Next's experts in an arena there.
+func (e *Engine) Kind() engine.Kind {
+	if e.flash {
+		return engine.Kind{Engine: "kinMetal", Where: "experts in a GPU arena, read from the SSD as needed"}
+	}
+	return engine.Kind{Engine: "kinMetal", Where: "all on the GPU"}
+}
 
 // Load is how many requests wait, how many are being answered, and the seats.
 func (e *Engine) Load() (waiting, busy, slots int) {

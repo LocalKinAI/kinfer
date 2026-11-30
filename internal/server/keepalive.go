@@ -158,6 +158,10 @@ type ollamaGenerateResponse struct {
 	Response   string    `json:"response"`
 	Done       bool      `json:"done"`
 	DoneReason string    `json:"done_reason,omitempty"`
+
+	// A load says which engine took the model, where its weights are and how
+	// fast it has written here: what `kinfer run` shows before a reply.
+	*engineView
 }
 
 // handleOllamaGenerate serves /api/generate for loading and unloading only —
@@ -193,7 +197,9 @@ func (s *Server) handleOllamaGenerate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, ollamaGenerateResponse{
-		Model: req.Model, CreatedAt: time.Now(), Done: true, DoneReason: reason,
-	})
+	resp := ollamaGenerateResponse{Model: req.Model, CreatedAt: time.Now(), Done: true, DoneReason: reason}
+	if reason == "load" {
+		resp.engineView = s.viewFor(req.Model)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

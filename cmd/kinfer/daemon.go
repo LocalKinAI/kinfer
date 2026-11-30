@@ -237,8 +237,10 @@ const grey, plain = "\033[90m", "\033[0m"
 
 // printStats writes s on its own line to stderr, grey on a terminal, so a
 // reply piped from stdout carries none of it.
-func printStats(s chatStats) {
-	line := s.String()
+func printStats(s chatStats) { printNote(s.String()) }
+
+// printNote writes line, if any, as printStats does.
+func printNote(line string) {
 	if line == "" {
 		return
 	}
@@ -360,8 +362,9 @@ const replHelp = `  /bye, /exit    leave (the daemon keeps the model warm)
 // Each reply has its own context, which Ctrl-C cancels: run's own, cancelled
 // once, stayed cancelled, and every turn after an interrupted reply failed.
 // While a line is typed the editor takes Ctrl-C itself (lineedit.go).
-func repl(base, model, system string, maxTok int, stats bool) error {
+func repl(base, model, system string, maxTok int, stats bool, note string) error {
 	fmt.Printf("kinfer · %s\n", model)
+	printNote(note)
 	fmt.Printf("%s\n", replHelp)
 
 	var msgs []clientMsg

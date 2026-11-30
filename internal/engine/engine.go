@@ -370,6 +370,8 @@ type Engine struct {
 	broken atomic.Bool
 
 	onGPU bool // the model's layers are on a GPU
+
+	kind Kind // llama.cpp, and where the weights went
 }
 
 // OnGPU reports whether the model runs on a GPU rather than the CPU.
@@ -788,6 +790,8 @@ sizing:
 		nCtx:  actualCtx / cells,
 		slots: slots,
 		onGPU: opts.GPULayers != 0 && bud.known,
+		kind: Kind{Engine: "llama.cpp",
+			Where: whereOf(opts.GPULayers != 0 && bud.known, hostExperts, shape.Layers, len(peers), shape.Draft)},
 	}
 	if hostExperts != 0 {
 		e.warmCache = 1

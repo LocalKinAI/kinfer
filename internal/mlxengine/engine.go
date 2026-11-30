@@ -350,6 +350,9 @@ func (e *Engine) Reuse() (tokens int64, entries int) {
 func (e *Engine) Context() (perSlot, most int) { return e.ctx, e.ctx }
 func (e *Engine) Path() string                 { return e.path }
 
+// Kind is MLX, the model's weights in unified memory for the GPU.
+func (e *Engine) Kind() engine.Kind { return engine.Kind{Engine: "MLX", Where: "all on the GPU"} }
+
 // Load is the queue, the replies in progress, and the most there can be.
 func (e *Engine) Load() (waiting, busy, slots int) {
 	return int(e.waiting.Load()), int(e.busy.Load()), e.slots

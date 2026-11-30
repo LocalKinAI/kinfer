@@ -272,6 +272,7 @@ func (e *Inkling) Drafts() (drafted, accepted int64)  { return 0, 0 }
 func (e *Inkling) ToolGrammar() (held, redrawn int64) { return 0, 0 }
 func (e *Inkling) Context() (perSlot, most int)       { return e.ctx, e.ctx }
 func (e *Inkling) Path() string                       { return e.path }
+func (e *Inkling) Kind() engine.Kind                  { return engine.Kind{Engine: "MLX", Where: "all on the GPU"} }
 
 // Reuse is the prompt tokens the pool of read prompts supplied, and how many
 // prompts it may hold.
