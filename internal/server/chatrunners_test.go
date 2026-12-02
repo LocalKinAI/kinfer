@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -283,6 +284,54 @@ func TestRunnerThatDies(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if code, _, _ := do(t, srv, "POST", "/api/chat", "application/json", `{"model":"alpha","messages":[{"role":"user","content":"hi"}]}`); code != 200 || f.count("alpha") != 2 {
 		t.Errorf("after it died: %d, started %d", code, f.count("alpha"))
+	}
+}
+
+// A runner told to end from outside closes its port and lives on while it
+// finishes what it is writing. A request meanwhile waits for its end and is
+// answered by the next runner, started only then: two would hold the model's
+// memory at once.
+func TestRunnerThatTakesNoMore(t *testing.T) {
+	srv, f := chatServer(t, 100)
+	do(t, srv, "POST", "/api/chat", "application/json", `{"model":"alpha","messages":[{"role":"user","content":"hi"}]}`)
+	f.mu.Lock()
+	p := f.live["alpha"]
+	f.mu.Unlock()
+	l, err := net.Listen("tcp", "127.0.0.1:0") // a port nothing listens on
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	p.base = "http://" + l.Addr().String()
+	code := make(chan int, 1)
+	go func() {
+		c, _, _ := do(t, srv, "POST", "/api/chat", "application/json", `{"model":"alpha","messages":[{"role":"user","content":"hi"}]}`)
+		code <- c
+	}()
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case c := <-code:
+		t.Fatalf("answered %d before the runner ended", c)
+	default:
+	}
+	if n := f.count("alpha"); n != 1 {
+		t.Fatalf("%d runners while the first still lives", n)
+	}
+	p.stop()
+	if c := <-code; c != 200 || f.count("alpha") != 2 {
+		t.Errorf("after it ended: %d, started %d", c, f.count("alpha"))
+	}
+
+	// One that never ends: an answer, in the end.
+	old := waitForEnd
+	waitForEnd = 50 * time.Millisecond
+	defer func() { waitForEnd = old }()
+	f.mu.Lock()
+	q := f.live["alpha"]
+	f.mu.Unlock()
+	q.base = "http://" + l.Addr().String()
+	if c, _, _ := do(t, srv, "POST", "/api/chat", "application/json", `{"model":"alpha","messages":[{"role":"user","content":"hi"}]}`); c != 503 {
+		t.Errorf("a runner that never ends: %d", c)
 	}
 }
 

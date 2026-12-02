@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/LocalKinAI/kinfer/internal/llama"
@@ -383,14 +384,43 @@ func (s *Server) proxyChat(endpoint string) http.HandlerFunc {
 			unloaded(w, endpoint, name)
 			return
 		}
-		rn, release, err := s.runners.acquireAs(path, true)
-		if err != nil {
-			dialectError(w, endpoint, http.StatusServiceUnavailable, fmt.Sprintf("%s could not be started: %v", name, err))
-			return
+		for {
+			rn, release, err := s.runners.acquireAs(path, true)
+			if err != nil {
+				dialectError(w, endpoint, http.StatusServiceUnavailable, fmt.Sprintf("%s could not be started: %v", name, err))
+				return
+			}
+			closed := func() bool {
+				defer release(ask) // the proxy panics when a reply it passes on breaks off
+				return s.forward(w, r, rn, endpoint, body, true)
+			}()
+			if !closed || !s.waitEnd(w, r, rn, endpoint) {
+				return
+			}
 		}
-		defer release(ask)
-		s.forward(w, r, rn, endpoint, body)
 	}
+}
+
+// waitForEnd is how long a request waits for a runner that takes no more
+// requests to end.
+var waitForEnd = 3 * time.Minute
+
+// waitEnd waits for rn, whose port is closed, to end, and reports whether the
+// request may go to the runner after it. A runner told to end from outside
+// closes its port first and lives on while it finishes what it is writing: its
+// memory is not back yet, so the model is started again only once it is gone.
+func (s *Server) waitEnd(w http.ResponseWriter, r *http.Request, rn *runner, endpoint string) bool {
+	t := time.NewTimer(waitForEnd)
+	defer t.Stop()
+	select {
+	case <-rn.p.done:
+		return true
+	case <-r.Context().Done():
+	case <-t.C:
+		log.Printf("runner: %s takes no more requests and has not ended in %v", logName(rn.path), waitForEnd)
+		dialectError(w, endpoint, http.StatusServiceUnavailable, fmt.Sprintf("the model %s takes no more requests and has not ended yet", logName(rn.path)))
+	}
+	return false
 }
 
 // empty reports a JSON field absent, null, "" or [].
@@ -410,7 +440,9 @@ func unloaded(w http.ResponseWriter, endpoint, name string) {
 }
 
 // forward sends the request, body read, to rn and its answer back as it comes.
-func (s *Server) forward(w http.ResponseWriter, r *http.Request, rn *runner, endpoint string, body []byte) {
+// With again, a runner whose port is closed has not seen the request: forward
+// answers nothing and reports true, for the request to be sent again.
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, rn *runner, endpoint string, body []byte, again bool) (closed bool) {
 	target, _ := url.Parse(rn.p.base)
 	answered := false
 	proxy := &httputil.ReverseProxy{
@@ -432,6 +464,10 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rn *runner, end
 			if errors.Is(err, context.Canceled) {
 				return
 			}
+			if again && !answered && errors.Is(err, syscall.ECONNREFUSED) {
+				closed = true
+				return
+			}
 			log.Printf("runner: %s: %v", logName(rn.path), err)
 			if !answered {
 				dialectError(w, endpoint, http.StatusBadGateway, fmt.Sprintf("the model %s stopped answering: %v; the next request starts it again", logName(rn.path), err))
@@ -439,6 +475,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rn *runner, end
 		},
 	}
 	proxy.ServeHTTP(w, r)
+	return closed
 }
 
 // cutShort is a runner's streamed answer, which says so in its own format
@@ -495,7 +532,7 @@ func (s *Server) handleShowRunners(w http.ResponseWriter, r *http.Request) {
 	}
 	if path, err := s.store.Resolve(name); err == nil {
 		if rn := s.runners.upRunner(path); rn != nil && rn.chat {
-			s.forward(w, r, rn, "/api/show", body)
+			s.forward(w, r, rn, "/api/show", body, false)
 			return
 		}
 	}
@@ -528,7 +565,7 @@ func (s *Server) lastChat() *runner {
 // handlePropsRunners answers /props for the chat model used last.
 func (s *Server) handlePropsRunners(w http.ResponseWriter, r *http.Request) {
 	if rn := s.lastChat(); rn != nil {
-		s.forward(w, r, rn, "/props", nil)
+		s.forward(w, r, rn, "/props", nil, false)
 		return
 	}
 	s.handleProps(w, r)

@@ -91,6 +91,16 @@
   and the home by the other: 345 such loads in two weeks, each stopping
   every conversation for the 2 to 10 seconds a load takes.
 
+### Fixed — requests were sent to a model's process that takes no more
+
+- **A chat request waits for a process that is ending, and goes to the next
+  one.** A model's process told to end from outside closes its port first and
+  lives on while it finishes what it is writing; until it was gone, every
+  request for the model was answered "connection refused" (22 in a minute and
+  a half on the Mac Studio). Now the request waits for its end, three minutes
+  at most, and is sent to the process started after it: not before, as two
+  would hold the model's memory at once. Speech requests are as they were.
+
 ### Fixed — a reply about a picture slowed the replies written beside it
 
 - **A mixture of experts drafts for all its conversations or for none.**
