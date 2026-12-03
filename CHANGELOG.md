@@ -2,14 +2,17 @@
 
 ## Unreleased
 
-### Added — kinMetal, an engine of our own for one family of model (off unless asked for)
+### Added — kinMetal, an engine of our own, open source and on by default on the Mac
 
 - **ornith-1.5-35b through kinMetal.** kinMetal is an inference engine
   written for Apple's graphics processors and for one family of model at a
   time, today `qwen35moe` (ornith): a program of its own, in Rust on Metal
-  (github.com/LocalKinAI/kinmetal, not yet public). kinfer starts it for a
-  model of that family when `KINFER_METAL=1` and the program is there
-  (`KINFER_METAL_BIN`, beside kinfer, or `~/.kinfer/bin/kinmetal`), hands it
+  (github.com/LocalKinAI/kinmetal, Apache 2.0). The Mac release carries it
+  beside kinfer (`kinmetal`, 1.7 MB; the install script, Homebrew and PyPI
+  put it there too), and kinfer starts it for a model of that family wherever
+  the program is there: beside kinfer, where `KINFER_METAL_BIN` says, or in
+  `~/.kinfer/bin`. `KINFER_METAL=0` turns it off (during its trial on our
+  machines it was off unless `KINFER_METAL=1`, which still means on). It hands it
   conversations already written out as the model reads them, and gives back
   what it writes: turns, thinking and functions stay kinfer's own, and the
   dialects answer as before. On the Mac Studio, the same requests through
@@ -43,7 +46,7 @@
   second engine, chosen by the model in the file (family `qwen4exp`): the
   dense weights on the GPU, the routed experts in an arena read from the SSD
   as tokens ask for them, so a 48 GB machine runs the 84 GB model. kinfer
-  starts it as it starts ornith's (`KINFER_METAL=1`), one conversation at a
+  starts it as it starts ornith's, one conversation at a
   time of 32,768 tokens (`-ctx` says otherwise), its pictures not read (the
   model's picture reader is not loaded for it); the room it makes before it
   starts is the engine's own start (20 GiB: dense weights, a conversation, its
@@ -113,7 +116,12 @@
   free for a minute and a half, what it holds itself counted, it is loaded
   again: the replies under way finish first, requests that arrive meanwhile
   wait. One still writing after three minutes is left as it is and tried
-  again later; after four tries that did not help it stays.
+  again later; after four tries that did not help it stays. On the MacBook
+  Pro, with another kinfer holding qwen3.8:27b-mlx, ornith was read by
+  llama.cpp with the experts of all 41 layers in host memory (39 tok/s, wants
+  31.4 GB); 100 s after the other one stopped it was on kinMetal, all on the
+  GPU (171 tok/s), and the eight questions asked meanwhile were all answered,
+  the longest in 4.4 s.
 
 ### Fixed — a reply about a picture slowed the replies written beside it
 

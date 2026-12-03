@@ -69,11 +69,14 @@ def main():
         with zipfile.ZipFile(args.tarball) as z:
             binary, license_text = z.read(f"{stem}/{exe}"), z.read(f"{stem}/LICENSE")
             readme = z.read(f"{stem}/README.md").decode()
+            kinmetal = None
     else:
         with tarfile.open(args.tarball) as t:
             binary = t.extractfile(f"{stem}/{exe}").read()
             license_text = t.extractfile(f"{stem}/LICENSE").read()
             readme = t.extractfile(f"{stem}/README.md").read().decode()
+            # kinMetal, on the Mac: installed beside kinfer, where kinfer looks for it
+            kinmetal = t.extractfile(f"{stem}/kinmetal").read() if f"{stem}/kinmetal" in t.getnames() else None
 
     dist = re.sub(r"[-_.]+", "_", args.name).lower()  # the name as wheel filenames and modules spell it
     module = dist
@@ -151,6 +154,7 @@ if __name__ == "__main__":
         (f"{module}/__init__.py", init.encode(), 0o644),
         (f"{module}/__main__.py", main_py.encode(), 0o644),
         (f"{data}/scripts/{exe}", binary, 0o755),
+        *([(f"{data}/scripts/kinmetal", kinmetal, 0o755)] if kinmetal else []),
         (f"{info}/METADATA", metadata.encode(), 0o644),
         (f"{info}/WHEEL", wheel.encode(), 0o644),
         (f"{info}/LICENSE", license_text, 0o644),

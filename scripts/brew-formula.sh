@@ -5,7 +5,7 @@
 #   scripts/brew-formula.sh v0.1.0 > ../homebrew-tap/Formula/kinfer.rb
 #
 # It installs the release's binary as it is, which is why it needs neither
-# llama.cpp nor Go: the libraries are inside.
+# llama.cpp nor Go: the libraries are inside; and kinMetal's beside it.
 set -euo pipefail
 
 VERSION=${1:?usage: scripts/brew-formula.sh VERSION}
@@ -27,6 +27,7 @@ class Kinfer < Formula
 
   def install
     bin.install "kinfer"
+    bin.install "kinmetal" if File.exist?("kinmetal")
   end
 
   test do

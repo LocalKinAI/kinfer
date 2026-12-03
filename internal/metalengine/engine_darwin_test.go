@@ -78,3 +78,23 @@ func TestFlashNextIsKinMetalsUnlessSaidOtherwise(t *testing.T) {
 		t.Error("KINFER_METAL_FLASH=0 did not give it to llama.cpp")
 	}
 }
+
+// kinMetal is on unless KINFER_METAL=0; KINFER_METAL=1, which turned it on
+// before v0.11.0, still does.
+func TestKinMetalIsOnUnlessTurnedOff(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want bool
+	}{{"", true}, {"1", true}, {"0", false}} {
+		t.Setenv("KINFER_METAL", c.v)
+		if got := asked(); got != c.want {
+			t.Errorf("KINFER_METAL=%q: on %v, want %v", c.v, got, c.want)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("KINFER_METAL", "")
+	t.Setenv("KINFER_METAL_BIN", filepath.Join(dir, "kinmetal"))
+	if p := program(); p != filepath.Join(dir, "kinmetal") {
+		t.Errorf("KINFER_METAL_BIN not taken: %q", p)
+	}
+}

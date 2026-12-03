@@ -18,8 +18,9 @@
 // caller's, is chosen here, token by token, by the sampler and the grammar
 // the other engine uses: kinMetal says what may follow and is told what does.
 //
-// It is off unless KINFER_METAL=1, and the program is looked for where
-// KINFER_METAL_BIN says, beside this binary, and in ~/.kinfer/bin.
+// It is on wherever the program is there (KINFER_METAL=0 turns it off), and
+// the program is looked for where KINFER_METAL_BIN says, beside this binary
+// (where the release puts it), and in ~/.kinfer/bin.
 package metalengine
 
 import (
@@ -169,10 +170,16 @@ func program() string {
 	return ""
 }
 
+// asked: kinMetal is used unless KINFER_METAL=0. Until v0.11.0 it had to be
+// asked for with KINFER_METAL=1, which still means on.
+func asked() bool {
+	return os.Getenv("KINFER_METAL") != "0"
+}
+
 // Usable reports that the model at path is one kinMetal runs and that it is
-// asked for and there to run.
+// not turned off and is there to run.
 func Usable(path string) bool {
-	if os.Getenv("KINFER_METAL") != "1" || program() == "" {
+	if !asked() || program() == "" {
 		return false
 	}
 	if _, out := gaveOut.Load(realPath(path)); out {

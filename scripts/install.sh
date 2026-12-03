@@ -61,6 +61,12 @@ mkdir -p "$BIN"
 cp "$TMP/$NAME/kinfer" "$BIN/kinfer.new"
 chmod 755 "$BIN/kinfer.new"
 mv -f "$BIN/kinfer.new" "$BIN/kinfer"
+# kinMetal, the Mac's engine for the models it runs, beside kinfer, where kinfer looks for it.
+if [ -f "$TMP/$NAME/kinmetal" ]; then
+  cp "$TMP/$NAME/kinmetal" "$BIN/kinmetal.new"
+  chmod 755 "$BIN/kinmetal.new"
+  mv -f "$BIN/kinmetal.new" "$BIN/kinmetal"
+fi
 
 echo "installed $("$BIN/kinfer" version) in $BIN"
 case ":$PATH:" in

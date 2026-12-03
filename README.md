@@ -53,7 +53,8 @@ service: copy it and it runs.
 
 **📦 One file**
 
-23 MB, with llama.cpp inside. Models are plain files in `~/.kinfer/models`:
+23 MB, with llama.cpp inside; on a Mac kinMetal, our own engine, comes beside
+it. Models are plain files in `~/.kinfer/models`:
 `ls` says what you have, and `scp` moves one to another machine. Ollama's own
 models are served where they lie.
 
@@ -441,7 +442,7 @@ several.
 
 </details>
 
-## Two engines
+## Three engines
 
 A model is a GGUF, served by llama.cpp, or a directory of safetensors as Hugging
 Face publishes it, served on Apple's MLX: Qwen3.5 and Qwen3.8, at bf16 or MLX
@@ -462,8 +463,28 @@ writes 31 from the same files, and 125 with four replies at once where Ollama
 takes them one at a time. It reads pictures at their own size, a token for
 every 40 × 40 pixels, calls tools and thinks, in all four dialects.
 
-Neither engine wins everywhere, which is why kinfer carries both. On the Mac
-Studio:
+The third is our own. [kinMetal](https://github.com/LocalKinAI/kinmetal) is an
+engine written in Rust on Metal for one family of model at a time, today two:
+ornith-1.5:35b and Qwen3.8-Flash-Next. It is open source (Apache 2.0) and comes
+beside kinfer in its Mac release, a 1.7 MB program kinfer starts for those
+models; turns, thinking, tools, formats and pictures stay kinfer's, through the
+same four dialects. kinfer uses it wherever it can run the model and reads the
+model with llama.cpp where it cannot: too little room on the GPU (it is loaded
+again on kinMetal once there is room), a file it cannot read, an engine that
+ended. `KINFER_METAL=0` turns it off. ornith through both, the same requests:
+
+| | llama.cpp | kinMetal |
+|---|---:|---:|
+| a story, Mac Studio M3 Ultra | 102 tok/s | **154 tok/s** |
+| a reply about a picture, Mac Studio | 100–106 tok/s | **135–155 tok/s** |
+| a 1,600-token question read, MacBook Pro M5 Max | 3,240 tok/s | **4,110 tok/s** |
+| a story, MacBook Pro M5 Max | 132 tok/s | **170 tok/s** |
+
+It costs memory, about 31 GB for ornith against llama.cpp's 24, and it has run
+on those two Macs only.
+
+Neither of the first two wins everywhere, which is why kinfer carries both. On
+the Mac Studio:
 
 | | MLX | llama.cpp |
 |---|---:|---:|
@@ -493,7 +514,7 @@ NVFP4: that one runs on MLX. The numbers: [CHANGELOG.md](CHANGELOG.md).
   │   GGUF · MLX  │   GGUF · MLX  │   Qwen3-ASR   │   Qwen3-TTS   │ Z-Image-Turbo │
   └───────────────┴───────────────┴───────┬───────┴───────────────┴───────────────┘
                                           │
-            llama.cpp on Metal, inside the binary   ·   MLX, fetched once
+   llama.cpp on Metal, inside the binary  ·  MLX, fetched once  ·  kinMetal, beside it
                                           ┆
                kinfer worker on a second Mac, over a Thunderbolt cable
 ```
