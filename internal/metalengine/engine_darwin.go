@@ -144,7 +144,7 @@ func fits(weights, free uint64) error {
 
 func enough(need, free uint64) error {
 	if free < need {
-		return fmt.Errorf("kinMetal needs about %.1f GB of the GPU and %.1f GB is free", float64(need)/1e9, float64(free)/1e9)
+		return RoomError{Need: need, Free: free}
 	}
 	return nil
 }

@@ -101,6 +101,20 @@
   at most, and is sent to the process started after it: not before, as two
   would hold the model's memory at once. Speech requests are as they were.
 
+### Fixed — a model loaded while the GPU was short stayed slow
+
+- **It is loaded again when there is room.** A model loaded while something
+  else holds the GPU makes do: kinMetal stands back for llama.cpp, or a
+  mixture of experts leaves layers' experts in host memory. It stayed so for
+  as long as it was loaded, and one in constant use is never unloaded: on the
+  Mac Studio a training that held the GPU for a night left ornith at 23-46
+  tok/s against 119-132 until its process was ended by hand. Now `/api/ps`
+  says what such a model wants of the GPU (`wants`), and once that has been
+  free for a minute and a half, what it holds itself counted, it is loaded
+  again: the replies under way finish first, requests that arrive meanwhile
+  wait. One still writing after three minutes is left as it is and tried
+  again later; after four tries that did not help it stays.
+
 ### Fixed — a reply about a picture slowed the replies written beside it
 
 - **A mixture of experts drafts for all its conversations or for none.**

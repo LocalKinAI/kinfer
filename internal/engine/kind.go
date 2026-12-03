@@ -14,7 +14,16 @@ import (
 type Kind struct {
 	Engine string // "kinMetal", "llama.cpp", "MLX"
 	Where  string // a few words: "all on the GPU", "experts of 18 of 41 layers in host memory"
+
+	// Wants is what the GPU must have free for the model to be loaded as it
+	// runs best, where it was loaded with less: kinMetal stood back for want
+	// of room, or experts were left in host memory. Zero otherwise.
+	Wants uint64
 }
+
+// SetWants records what the model wants of the GPU; see Kind.Wants. Call
+// before the engine serves.
+func (e *Engine) SetWants(n uint64) { e.kind.Wants = n }
 
 // Kind is llama.cpp and where Open placed the model.
 func (e *Engine) Kind() Kind { return e.kind }

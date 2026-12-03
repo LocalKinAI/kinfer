@@ -793,6 +793,9 @@ sizing:
 		kind: Kind{Engine: "llama.cpp",
 			Where: whereOf(opts.GPULayers != 0 && bud.known, hostExperts, shape.Layers, len(peers), shape.Draft)},
 	}
+	if placed.HostExperts != 0 && len(peers) == 0 {
+		e.kind.Wants = uint64(shape.WeightBytes) + placed.Reserve
+	}
 	if hostExperts != 0 {
 		e.warmCache = 1
 	} else if devs != nil {

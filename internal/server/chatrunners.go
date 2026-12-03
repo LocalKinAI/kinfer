@@ -47,6 +47,7 @@ import (
 func (s *Server) SetChatRunners(args []string) {
 	s.chatRunners, s.chatArgs = true, args
 	s.runners.room = s.makeRoomFor
+	s.runners.onUp = s.watchRoom
 }
 
 // The chat dialects' endpoints, each a JSON body naming its model.

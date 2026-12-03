@@ -180,6 +180,14 @@ func openEngine(path string, opts engine.Options) (generator, error) {
 			return e, nil
 		}
 		log.Printf("kinMetal could not open %s (%v): llama.cpp reads it", filepath.Base(path), err)
+		var short metalengine.RoomError
+		if errors.As(err, &short) {
+			e, err := engine.Open(path, opts)
+			if err == nil {
+				e.SetWants(short.Need) // the front loads it again when there is room (renew.go)
+			}
+			return e, err
+		}
 	}
 	return engine.Open(path, opts)
 }

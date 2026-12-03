@@ -135,6 +135,9 @@ func (s *Server) noteSpeed(eng generator, before int, st engine.Stats) {
 type engineView struct {
 	Engine string `json:"engine,omitempty"`
 	Where  string `json:"engine_where,omitempty"`
+	// what the GPU must have free for the model to be loaded as it runs best,
+	// where it was loaded with less (engine.Kind)
+	Wants uint64 `json:"wants,omitempty"`
 	// written tok/s measured on this machine with this engine and placement,
 	// by how many replies were written together (the median of the last few),
 	// and when the last was
@@ -153,7 +156,7 @@ func (s *Server) viewOf(eng generator) *engineView {
 		return nil
 	}
 	kind := k.Kind()
-	v := &engineView{Engine: kind.Engine, Where: kind.Where}
+	v := &engineView{Engine: kind.Engine, Where: kind.Where, Wants: kind.Wants}
 	v.Waiting, v.Busy, v.Slots = eng.Load()
 	if s.speeds != nil {
 		f := s.speeds.read(k.Path(), kind)

@@ -365,6 +365,8 @@ type runner struct {
 	expiry   time.Time
 	used     time.Time      // when a request last let go of it
 	ask      *time.Duration // the keep_alive the last request asked for; nil, the set's
+	held     uint64         // what it took of the GPU as it loaded (chat)
+	renewals int            // how often it was loaded again, or was to be, in vain (renew.go)
 }
 
 // runnerSet is the runners, one a model, each started on the first request
@@ -383,6 +385,10 @@ type runnerSet struct {
 	// time, so that each finds the memory the one before it took.
 	room     func(path string)
 	starting sync.Mutex
+
+	// onUp is told of each chat runner up, in a goroutine of its own
+	// (renew.go); nil for none.
+	onUp func(r *runner)
 }
 
 // same is the path of a runner already there for the file path names, under
@@ -440,10 +446,10 @@ func (rs *runnerSet) acquireAs(path string, chat bool) (*runner, func(ask *time.
 			if rs.room != nil {
 				rs.room(path)
 			}
-			p, err := rs.start(path, chat)
+			p, held, err := rs.launch(path, chat)
 			rs.starting.Unlock()
 			rs.mu.Lock()
-			r.p, r.err = p, err
+			r.p, r.held, r.err = p, held, err
 			close(r.ready)
 			if err != nil {
 				delete(rs.byPath, path)
@@ -451,6 +457,9 @@ func (rs *runnerSet) acquireAs(path string, chat bool) (*runner, func(ask *time.
 				return nil, nil, err
 			}
 			go rs.watch(r)
+			if rs.onUp != nil && chat {
+				go rs.onUp(r)
+			}
 		}
 		select {
 		case <-r.ready:
@@ -489,6 +498,12 @@ func (rs *runnerSet) release(r *runner, ask *time.Duration) {
 	if ask != nil {
 		r.ask = ask
 	}
+	rs.armIdle(r)
+}
+
+// armIdle starts r's idle clock, if nothing holds it and it is not kept.
+// Called with rs.mu.
+func (rs *runnerSet) armIdle(r *runner) {
 	if r.inflight > 0 || rs.keep && rs.kept[r.path] || rs.byPath[r.path] != r {
 		return
 	}

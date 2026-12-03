@@ -28,10 +28,12 @@ type chatFakes struct {
 	hold    map[string]chan struct{}
 	drop    map[string]bool   // close the connection without an answer
 	cut     map[string]string // the Content-Type of a reply cut short
+	wants   map[string]uint64 // what a model wants of the GPU beyond what it has
+	overlap bool              // a runner started while the model's last one lived
 }
 
 func newChatFakes() *chatFakes {
-	return &chatFakes{started: map[string]int{}, live: map[string]*proc{}, hold: map[string]chan struct{}{}, drop: map[string]bool{}, cut: map[string]string{}}
+	return &chatFakes{started: map[string]int{}, live: map[string]*proc{}, hold: map[string]chan struct{}{}, drop: map[string]bool{}, cut: map[string]string{}, wants: map[string]uint64{}}
 }
 
 func (f *chatFakes) start(path string, chat bool) (*proc, error) {
@@ -39,7 +41,10 @@ func (f *chatFakes) start(path string, chat bool) (*proc, error) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/ps":
-			writeJSON(w, 200, map[string]any{"models": []any{map[string]any{"name": name, "model": name, "size": 123,
+			f.mu.Lock()
+			wants := f.wants[name]
+			f.mu.Unlock()
+			writeJSON(w, 200, map[string]any{"models": []any{map[string]any{"name": name, "model": name, "size": 123, "wants": wants,
 				"context_length": 4096, "expires_at": "2099-01-01T00:00:00Z"}}})
 			return
 		case "/metrics":
@@ -80,6 +85,9 @@ func (f *chatFakes) start(path string, chat bool) (*proc, error) {
 	p := &proc{base: ts.URL, done: done}
 	p.stop = func() { once.Do(func() { ts.CloseClientConnections(); ts.Close(); close(done) }) }
 	f.mu.Lock()
+	if old := f.live[name]; old != nil && !old.exited() {
+		f.overlap = true
+	}
 	f.started[name]++
 	f.live[name] = p
 	f.mu.Unlock()
