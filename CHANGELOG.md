@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.0 — 2026-12-03
 
 ### Added — kinMetal, an engine of our own, open source and on by default on the Mac
 
@@ -54,24 +54,30 @@
   takes what is free beyond that for the arena: half the machine's memory, or
   room for every expert where they fit in 60% of it (52 GB on the 96 GB Mac
   Studio, read in before the first question: ready in 8-9 s). It takes
-  Flash-Next wherever it runs (`KINFER_METAL_FLASH=0`: llama.cpp): with
-  kinMetal 926a28d, on the Mac Studio, where llama.cpp keeps the whole model
-  on the GPU, a 400-token story is written at 47.8 tok/s against llama.cpp's
-  44.7, thinking at 49.8 against 45.6, prompts of 866 to 7,495 tokens read at
-  734-792 against 657-754 (one of 672 tokens at 701 against 730), the first
-  answer after a load in 12 s against 24, the replies the same but for
-  float-order differences. Where it cannot start, llama.cpp reads the model as
-  before. On the
-  MacBook Pro M5 Max the same nine requests through both paths gave the same
-  replies but for float-order differences (an answer, JSON held to a schema,
-  thinking, a 4,835-token question; a story the same for its first words);
-  through kinfer, kinMetal wrote a 400-token story at 30.6-32.7 tok/s against
-  llama.cpp's 30.8-31.2 (about the same: a new topic's experts are read from
-  the SSD as it goes), read the long question at 706-907 against 609-714, gave
-  its first answer after a load in 4.9-6.9 s against 19-20.5, a second turn in
-  1.0-1.3 against 1.6 s. Every model of the laptop answered through it (13 of
-  13); on the Mac Studio nine requests to each of ornith and Flash-Next gave
-  the same replies before and after.
+  Flash-Next wherever it runs (`KINFER_METAL_FLASH=0`: llama.cpp). Measured
+  for this release with kinMetal 926a28d, one server each, the model loaded,
+  five different 7,500-token questions one after another, then a story twice:
+  - On the Mac Studio, where llama.cpp keeps the whole model on the GPU and
+    kinMetal's arena holds every expert: the questions read at 758–769 tok/s
+    against 743–752, the answer to the last written at 42.7 against 42.2, the
+    story at 46.7 and 51.7 against 42.1 and 42.4.
+  - On the MacBook Pro M5 Max (40 GB of GPU), its arena 24 GB, the other
+    experts read from the SSD as a topic asks for them: the questions read at
+    931–942 against 935–989, the answer to the last written at 29.2 against
+    33.1, the story at 31.8 the first time and 52.1 the second against 34.2
+    and 34.1.
+  - The first question after a load is read slower while the arena fills —
+    573 against 751 on the Mac Studio, 742 against 968 on the laptop — though
+    its answer comes sooner, the load being shorter: 22.4 s against 33.7, and
+    12.1 against 20.5. The release's speed comparison starts a fresh server
+    for each run, so it saw only that first question (below).
+
+  The replies are the same as llama.cpp's but for float-order differences
+  (nine requests on the laptop: an answer, JSON held to a schema, thinking, a
+  4,835-token question; a story the same for its first words). Where it cannot
+  start, llama.cpp reads the model as before. Every model of the laptop
+  answered through it (13 of 13); on the Mac Studio nine requests to each of
+  ornith and Flash-Next gave the same replies before and after.
 
 ### Fixed
 
@@ -137,6 +143,138 @@
   one or several at once, are as they were, word for word and at the same
   speed. A dense model (Qwen3.8-27B) is left as it was: its four drafts are
   worth the second pass.
+
+### Run before release
+
+On v0.11.0-rc.2 (2a058cb), packed as the release packs it, kinfer and kinmetal
+side by side. The box ran rc.1 (2772259: the same code, kinMetal off unless
+asked) twice, kinMetal off and with `KINFER_METAL=1`, and rc.2 from its
+tarball for the package itself; the laptop ran rc.2 as `install.sh` puts it.
+Each machine's kinfer service was stopped for the run, the robots off.
+
+- **Unit tests**, with the race detector on the server, the service manager,
+  the templates and the kinMetal engine.
+- **The box** (Mac Studio M3 Ultra, 96 GB):
+  - Seven models through the runners, kinMetal off: qwen2.5-0.5b,
+    ornith-1.5-35b, qwen3.8-27b q4_k_m, qwen3.8:27b-mlx, Flash-Next, V4.1
+    alone and inkling-2-mini. Of 135 checks 130 passed; the 5 that failed are
+    the Responses check at a short limit, as in every release. With ornith
+    and Flash-Next through kinMetal, of 126 checks 121 passed, the same 5.
+  - The service's own flags: 16 at once on ornith (3.3 s; 6.8 s through
+    kinMetal, which takes four conversations at once) and on Flash-Next
+    (32.4 s; 13.2 s through kinMetal); 18 kept tool calls, none empty; a
+    15k-token request to the 27B beside ornith in 64.0 s, then 1.4 s and
+    1.7 s, 15,254 of its 15,258 tokens read already.
+  - Pictures and sound embedded against Ollama: cosine 0.9999 on all ten.
+    `kinfer service`: 9 of 9. Speech said and heard back, streamed; a 512²
+    picture in 8.4 s. v0.8.0's fixes, and v0.9.0's: effort and reasoning in
+    the prompt on five models, a hang-up, a runner killed mid-reply (the next
+    reply in 2.9 s), a 55 s reply under `-watchdog 30s`. v0.10.0's: JSON held
+    to a schema, cached tokens, Inkling, tools' booleans, replies together.
+  - What this release adds: `/api/ps` and `kinfer run` name the engine, its
+    placement and its measured speed; a story with a picture read beside it,
+    through llama.cpp 102.5 tok/s alone and 72.9 + 73.2 together, through
+    kinMetal 154.6 alone and 113.9 + 102.3 together.
+  - The package: kinfer started the kinmetal that came beside it, not the
+    one in `~/.kinfer/bin`; ornith and Flash-Next both through it.
+  - The door, with a key set: 7 checks from the box itself and 9 from a Mac
+    mini, all passed.
+- **The laptop** (MacBook Pro M5 Max, 48 GB, 40 GB of GPU):
+  - Five models, as installed (kinMetal on): ornith-1.5:35b,
+    qwen3.8:27b-mlx, Flash-Next, V4.1 and inkling-2-mini. Of 113 checks 108
+    passed. Four of the 5 that failed are the same Responses check. The
+    fifth, a reply longer than `-watchdog 30s`, was not a fault: kinMetal
+    wrote the whole reply (4,047 tokens) in 25 s, before the watchdog's time;
+    under `-watchdog 10s` it passed. Chat, speech and transcription loaded at
+    once, red on that laptop since v0.7.2, passed.
+  - With `KINFER_METAL=0`: of 56 checks 52 passed, the 4 the Responses check.
+  - Room made for a picture; a runner killed mid-reply; 16 at once; 20 kept
+    tool calls, none empty. `kinfer run` with its engine line, and `-local`.
+    `kinfer service`: 9 of 9. What v0.9.0 and v0.10.0 added, as on the box.
+  - What this release adds: through kinMetal a story 167.4 tok/s alone,
+    116.8 + 103.8 beside a picture; Flash-Next through kinMetal by default.
+  - The renewal, live: ornith loaded while the 27B held the GPU (15.9 GB
+    free) came up on llama.cpp at 39 tok/s with every expert in host memory, said it
+    wanted 31.4 GB, and was back on kinMetal 100 s after the 27B stopped, at
+    171 tok/s; the 8 requests sent meanwhile all answered, the longest in
+    4.4 s.
+- **Speed against v0.10.0, the same engine on both.** A fresh server for each
+  run, the two versions alternated three times each. Every reply's md5 was
+  the same on both versions. tok/s as v0.11.0 / v0.10.0:
+
+  | Machine | Model | Prompt | Long reply | Short reply |
+  |---|---|---|---|---|
+  | box | qwen2.5-0.5b | 12,565–12,625 / 12,585–12,611 | 297.4–300.3 / 298.3–303.5 | 321.8–322.2 / 321.6–322.8 |
+  | box | ornith-1.5-35b, llama.cpp | 1,856–1,862 / 1,857–1,859 | 108.1–108.5 / 108.2–108.6 | 98.2–98.5 / 98.6–98.9 |
+  | box | qwen3.8-27b q4_k_m | 300.5–301.6 / 301.4–301.5 | 41.6–42.1 / 42.0–42.1 | 34.1–34.5 / 34.4–34.5 |
+  | box | qwen3.8:27b-mlx | 345.2–347.9 / 343.9–347.8 | 48.3–51.8 / 48.6–51.6 | 45.2–46.5 / 45.7–46.1 |
+  | box | Flash-Next, llama.cpp | 741–759 / 748–759 | 42.4–43.8 / 42.9–43.5 | 42.9–44.3 / 43.4–44.2 |
+  | box | V4.1 alone | 227–244 / 229–237 | 12.4–14.6 / 14.0–15.2 | 17.4–18.3 / 17.9–18.3 |
+  | laptop | ornith-1.5:35b, llama.cpp | 3,258–3,313 / 3,277–3,318 | 135.6–135.8 / 136.0–136.7 | 130.2–131.3 / 130.7–131.3 |
+  | laptop | qwen3.8:27b-mlx | 848–928 / 793–935 | 45.4–53.7 / 46.0–53.4 | 42.5–47.6 / 41.6–47.7 |
+  | laptop | Flash-Next, llama.cpp | 972–974 / 950–973 | 31.3–31.7 / 31.0–31.6 | 34.2–34.4 / 34.0–34.4 |
+  | laptop | V4.1 | 221–259 / 243–249 | 11.5–12.1 / 11.6–11.9 | 16.2–16.7 / 16.1–16.4 |
+
+  - V4.1 on the box reads itself from the disk on the first run: 12.4 there.
+  - V4.1 on the laptop was first run in the order new, old, three times: the
+    new version, always first after the switch from Flash-Next, gave
+    9.1–11.0, and one of its three short replies was not the others. Run
+    again in a balanced order with every run's log kept: the table's
+    numbers, all six replies the same. The odd reply was not seen again.
+- **As released, against v0.10.0:** ornith and Flash-Next go to kinMetal.
+  The same runs, a fresh server each:
+
+  | Machine | Model | Prompt | Long reply | Short reply |
+  |---|---|---|---|---|
+  | box | ornith-1.5-35b | **2,049–2,055** / 1,822–1,837 | **132.3–133.1** / 106.4–107.1 | **150.7–150.9** / 96.9–97.3 |
+  | laptop | ornith-1.5:35b | **3,848–3,853** / 3,292–3,306 | **150.2–152.6** / 133.1–135.7 | **167.8–168.3** / 128.3–130.9 |
+  | box | Flash-Next | 398–570 / 747–757 | 39.8–40.4 / 42.3–43.6 | 45.8–46.4 / 42.7–44.1 |
+  | laptop | Flash-Next | 719–741 / 918–984 | 26.6–27.0 / 27.8–31.2 | 34.1–34.6 / 29.9–34.4 |
+
+  - The replies are kinMetal's, not llama.cpp's word for word, and the same
+    from run to run.
+  - Flash-Next's prompt here is the first question after a load, which
+    kinMetal reads slower while its arena fills. Once loaded it reads as
+    fast or faster (above, under Added); its first answer after a start
+    comes sooner on both machines.
+  - The laptop's first two ornith runs were slowed by something else on the
+    laptop, both versions alike (v0.10.0 117.9); the row is the balanced
+    re-run.
+- **The box's media**, three runs each, as v0.11.0 / v0.10.0:
+  - 64 sentences embedded at once: 0.646–0.653 / 0.645–0.653 s
+  - a picture embedded: 0.119–0.120 / 0.119–0.121 s
+  - a sound embedded: 0.090–0.113 / 0.089–0.091 s
+  - a sentence spoken: 0.93–1.01 / 0.93–0.98 s
+  - transcribed: 0.176–0.182 / 0.177–0.179 s
+  - a 512² picture: 7.52–7.53 / 7.52–7.54 s
+- **Inkling 2 Mini against Ollama 0.40.19** on the box, from the same files,
+  one after the other. Ollama has caught up and passed us on one reply at a
+  time (0.40.17 wrote 31.8 last week):
+
+  | | kinfer, box | Ollama 0.40.19, box | kinfer, laptop |
+  |---|---|---|---|
+  | one at a time, twelve requests, mean | 52.6 tok/s | **71.9** (53.2–92.4) | 61.6 |
+  | 4 at once, in all | **126.9–128.7** | 73.0 (one at a time) | 130.1–131.2 |
+  | a 3,276-token prompt read | 796–921 tok/s | **1,167–1,368** | 1,087–1,221 |
+  | four short answers | 10.7 s | **8.3 s** | 9.0 s |
+
+- **The two machines:** V4.1 served by the box, with the laptop's worker
+  over Thunderbolt, found by `-peers auto`: 20.3–22.7 tok/s, a 3,614-token
+  prompt read at 253 tok/s. v0.10.0, run the same way just after: 19.4–22.8
+  and 256.
+- **Agents:** `kinfer launch claude` (Claude Code 2.1.329) and
+  `kinfer launch codex` (Codex 0.155.1), from a Mac mini against the box with
+  a key set, ornith through kinMetal: both answered.
+- **Packaging:** `install.sh` from the rc.2 tarball puts kinfer and kinmetal
+  side by side; the wheel puts both in the environment's `bin`; the Homebrew
+  formula, which names both, was checked for syntax only, not installed.
+- **Built from** the b11998 source kept on disk, as v0.10.0 was; kinmetal
+  from LocalKinAI/kinmetal 926a28d.
+- **Not run:** Linux and Windows beyond building; GPUs off the Mac; kinMetal
+  on any Mac but these two; `kinfer launch` for Pi, Hermes and OpenClaw.
+- **Seen, not changed:** on the laptop, V4.1 (150.6 GB) logs that it is
+  loaded again when there is room, which on a 40 GB GPU never comes; nothing
+  is loaded again.
 
 ## v0.10.0 — 2026-11-24
 

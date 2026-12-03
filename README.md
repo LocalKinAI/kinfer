@@ -458,9 +458,9 @@ Thinking Machines' Inkling 2 Mini is served on MLX too, from its publisher's
 own files (`kinfer pull thinkingmachines/Inkling-2-Mini`, 19.5 GB) or from
 Ollama's copy (`inkling-2-mini`). It is a model built unlike the others — 24
 layers of which the middle 12 run three times a token, 128 experts a layer —
-and kinfer's port of it writes 52 tok/s on the Mac Studio where Ollama 0.40.17
-writes 31 from the same files, and 125 with four replies at once where Ollama
-takes them one at a time. It reads pictures at their own size, a token for
+and kinfer's port of it writes 52 tok/s on the Mac Studio, and 127 with four
+replies at once. Ollama, from the same files, wrote 31 at 0.40.17 and writes 72
+at 0.40.19, one reply at a time (73 for the four). It reads pictures at their own size, a token for
 every 40 × 40 pixels, calls tools and thinks, in all four dialects.
 
 The third is our own. [kinMetal](https://github.com/LocalKinAI/kinmetal) is an
@@ -482,6 +482,23 @@ ended. `KINFER_METAL=0` turns it off. ornith through both, the same requests:
 
 It costs memory, about 31 GB for ornith against llama.cpp's 24, and it has run
 on those two Macs only.
+
+Qwen3.8-Flash-Next, 84 GB, it runs with its experts in an arena: on the Mac
+Studio all of them (52 GB), on the 48 GB MacBook Pro part of them (24 GB), the
+rest read from the SSD as a topic asks for them. Once loaded:
+
+| Qwen3.8-Flash-Next | llama.cpp | kinMetal |
+|---|---:|---:|
+| a 7,500-token question read, Mac Studio | 743–752 tok/s | 758–769 tok/s |
+| a story, Mac Studio | 42 tok/s | **47–52 tok/s** |
+| a 7,500-token question read, MacBook Pro | 935–989 tok/s | 931–942 tok/s |
+| a story new to it, MacBook Pro | 34 tok/s | 32 tok/s |
+| the same story again, MacBook Pro | 34 tok/s | **52 tok/s** |
+| from start to the first answer, MacBook Pro | 20.5 s | **12 s** |
+
+Its first question after a load is read slower (573 against 751 on the Mac
+Studio) while the arena fills, though the answer still comes sooner: 22 s
+against 34. `KINFER_METAL_FLASH=0` gives Flash-Next to llama.cpp.
 
 Neither of the first two wins everywhere, which is why kinfer carries both. On
 the Mac Studio:

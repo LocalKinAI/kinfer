@@ -194,15 +194,17 @@ func Usable(path string) bool {
 	return false
 }
 
-// flashOurs: kinMetal takes Flash-Next wherever it runs. Measured with the
-// IQ3_S pack and kinMetal 926a28d: on the 48 GB MacBook Pro (40 GB of GPU,
-// experts from the SSD) it writes 33-40 tok/s against llama.cpp's 26-31 with
-// experts in host memory; on the 96 GB Mac Studio, where llama.cpp keeps all
-// of it on the GPU, a story 47.8 and thinking 49.8 tok/s against 44.7 and
-// 45.6, prompts of 866-7,495 tokens read 734-792 against 657-754 (one of 672
-// tokens 701 against 730). Where it cannot start (too little room for its
-// experts) llama.cpp reads the model, as for any model kinMetal stands back
-// from. KINFER_METAL_FLASH=0 gives it to llama.cpp.
+// flashOurs: kinMetal takes Flash-Next wherever it runs. Measured for v0.11.0
+// with the IQ3_S pack and kinMetal 926a28d, the model loaded: on the 96 GB Mac
+// Studio (every expert in its arena) 7,500-token questions read at 758-769
+// tok/s against llama.cpp's 743-752, a story 47-52 against 42; on the 48 GB
+// MacBook Pro (40 GB of GPU, a 24 GB arena, the rest from the SSD) questions
+// 931-942 against 935-989, a story new to it 32 against 34 and again 52
+// against 34, the first answer after a start in 12 s against 20.5. The first
+// question after a load reads slower while the arena fills. Where it cannot
+// start (too little room for its experts) llama.cpp reads the model, as for
+// any model kinMetal stands back from. KINFER_METAL_FLASH=0 gives it to
+// llama.cpp.
 func flashOurs(path string) bool {
 	return os.Getenv("KINFER_METAL_FLASH") != "0"
 }
