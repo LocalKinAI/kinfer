@@ -1,0 +1,26 @@
+--- a/src/llama-vocab.cpp
++++ b/src/llama-vocab.cpp
+@@ -2584,6 +2584,13 @@
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN35;
+                 clean_spaces = false;
+             } else if (
++                    tokenizer_pre == "qwen4") {
++                // Qwen4 splits text as Qwen3.5 does but was encoded with tiktoken: a piece that is a whole token is
++                // taken as it is, not built up by merges (upstream #33626, the Qwen4-35B-A3B files of 12-04)
++                pre_type = LLAMA_VOCAB_PRE_TYPE_QWEN35;
++                ignore_merges = true;
++                clean_spaces = false;
++            } else if (
+                 tokenizer_pre == "stablelm2") {
+                 pre_type = LLAMA_VOCAB_PRE_TYPE_STABLELM2;
+             } else if (
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -166,6 +166,7 @@
+     }
+ 
+     switch (hparams.n_layer()) {
++        case 40: type = LLM_TYPE_35B_A3B; break; // Qwen4-35B-A3B
+         case 48: type = LLM_TYPE_A3B; break;
+         default: type = LLM_TYPE_UNKNOWN;
+     }

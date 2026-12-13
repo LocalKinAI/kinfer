@@ -206,12 +206,12 @@ type scheduler struct {
 	// and the ones it agreed with, across every context this scheduler had.
 	drafted, draftsAccepted atomic.Int64
 
-	// callOpen, thinkOpen and thinkClose are the tokens <tool_call>, <think>
-	// and </think>, or sampling.NoToken where one is more than one; see
-	// toolGrammar. noGrammar is KINFER_NO_TOOL_GRAMMAR, which leaves calls
-	// unchecked.
-	callOpen, thinkOpen, thinkClose llama.Token
-	noGrammar                       bool
+	// callOpen, callClose, thinkOpen and thinkClose are the tokens
+	// <tool_call>, </tool_call>, <think> and </think>, or sampling.NoToken
+	// where one is more than one; see toolGrammar and take. noGrammar is
+	// KINFER_NO_TOOL_GRAMMAR, which leaves calls unchecked.
+	callOpen, callClose, thinkOpen, thinkClose llama.Token
+	noGrammar                                  bool
 
 	// callsHeld counts the replies whose tool calls the grammar took hold of,
 	// and redrawn the tokens in them drawn again because it ruled out the
@@ -375,6 +375,7 @@ func newScheduler(lctx llama.Context, draft *drafter, home layout, vocab llama.V
 		stopped:       make(chan struct{}),
 		debug:         os.Getenv("KINFER_DEBUG_SCHED") != "",
 		callOpen:      oneToken(vocab, "<tool_call>"),
+		callClose:     oneToken(vocab, "</tool_call>"),
 		thinkOpen:     oneToken(vocab, "<think>"),
 		thinkClose:    oneToken(vocab, "</think>"),
 		noGrammar:     os.Getenv("KINFER_NO_TOOL_GRAMMAR") != "",
@@ -924,6 +925,12 @@ func (s *scheduler) toolGrammar(j *job) (sampling.Grammar, bool) {
 		Open: s.thinkOpen, Close: s.thinkClose, Thinking: thinking}, true
 }
 
+// marker is a think or tool-call tag of the model's own.
+func (s *scheduler) marker(tok llama.Token) bool {
+	return tok != sampling.NoToken &&
+		(tok == s.thinkOpen || tok == s.thinkClose || tok == s.callOpen || tok == s.callClose)
+}
+
 // oneToken is the token text is, when it is exactly one and reads back as
 // text, or sampling.NoToken.
 func oneToken(v llama.Vocab, text string) llama.Token {
@@ -1334,6 +1341,15 @@ func (s *scheduler) take(sl *slot, tok llama.Token, past int32) bool {
 	}
 
 	piece := llama.TokenToPiece(s.vocab, tok, false)
+	if piece == "" && s.marker(tok) {
+		// Qwen4 has its think and call tags as control tokens, which read as
+		// nothing unless asked for: its replies ended at </think> with no
+		// answer, and at <tool_call> with no call. The tags are the reply's
+		// own markup, which SplitThinking and the call parser read, so they
+		// are written out as text, as the models that have them as ordinary
+		// tokens write them.
+		piece = llama.TokenToPiece(s.vocab, tok, true)
+	}
 	if piece == "" {
 		s.finishSlot(sl)
 		return false

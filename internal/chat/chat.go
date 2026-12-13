@@ -111,6 +111,10 @@ type Template struct {
 	// is on, so the reply begins inside it with no <think> of its own.
 	opensThink bool
 
+	// opens, when set, decides OpensThink for a template whose effort levels
+	// can turn thinking off as well as th.Off (Qwen4's effort "off").
+	opens func(th Thinking) bool
+
 	// thinkOn is what the prompt ends with when the model thinks, for a
 	// template that opens the think block itself, and thinksByDefault says
 	// it does so when nobody said (see thinkOnSuffix).
@@ -146,6 +150,9 @@ func (t *Template) RenderWith(msgs []Message, ts []tools.Tool, th Thinking) stri
 // block the prompt opened. Whatever reads the reply must then treat it as
 // thinking until </think>, though no <think> ever arrives.
 func (t *Template) OpensThink(th Thinking) bool {
+	if t.opens != nil {
+		return t.opens(th)
+	}
 	return !th.Off && (t.opensThink || t.thinkOn != "" && (th.On || t.thinksByDefault))
 }
 
@@ -388,6 +395,11 @@ func FromModel(model llama.Model, path string) *Template {
 func FromTemplate(tmpl, path string) *Template {
 	if tmpl == "" {
 		return Detect(path)
+	}
+	// llama.cpp would match Qwen4's template to ChatML: no effort turn, no
+	// think opener, no tool role (see qwen4.go).
+	if isQwen4(tmpl) {
+		return qwen4
 	}
 
 	probe := []Message{{Role: "system", Content: "s"}, {Role: "user", Content: "u"}}

@@ -1,0 +1,1 @@
+{"reasoning_effort": "low", "messages": [{"role": "developer", "content": "Answer briefly."}, {"role": "user", "content": "What is 2+2?"}, {"role": "assistant", "content": "  4  ", "reasoning_content": "\n2 plus 2 is 4.\n"}, {"role": "user", "content": "And 3+3?"}]}

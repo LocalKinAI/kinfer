@@ -205,8 +205,23 @@ func Usable(path string) bool {
 // start (too little room for its experts) llama.cpp reads the model, as for
 // any model kinMetal stands back from. KINFER_METAL_FLASH=0 gives it to
 // llama.cpp.
+//
+// Its engine reads the family's sizes from the file: Flash-Next's (48 layers
+// 2,560 wide, 512 experts of 640, ten a token) and Qwen4-35B-A3B's (40 layers
+// and its drafting one, 2,048 wide, 256 experts of 512, eight a token).
 func flashOurs(path string) bool {
-	return os.Getenv("KINFER_METAL_FLASH") != "0"
+	if os.Getenv("KINFER_METAL_FLASH") == "0" {
+		return false
+	}
+	sh, err := store.ReadShape(path)
+	return err == nil && flashShape(sh)
+}
+
+// flashShape: the shapes kinMetal's Flash-Next engine has been checked on:
+// Flash-Next, and Qwen4-35B-A3B (whose block count has its drafting block).
+func flashShape(sh store.Shape) bool {
+	return (sh.Layers == 48 && sh.EmbedDim == 2560 && sh.Experts == 512) ||
+		(sh.Layers == 41 && sh.EmbedDim == 2048 && sh.Experts == 256)
 }
 
 // Engine is a model in a kinmetal process.
@@ -215,8 +230,10 @@ type Engine struct {
 	tpl   *chat.Template
 	model llama.Model // its vocabulary only: the template and the counting of tokens
 	vocab llama.Vocab
-	// a think block's tokens, for a grammar that holds what comes after one
+	// a think block's tokens, for a grammar that holds what comes after one;
+	// and a tool call's
 	thinkOpen, thinkClose llama.Token
+	callOpen, callClose   llama.Token
 
 	cmd   *exec.Cmd
 	stdin io.WriteCloser // kinmetal ends when this closes: with us, however we end
@@ -284,6 +301,7 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 	e := &Engine{path: path, model: model, vocab: llama.GetVocab(model), tpl: chat.FromModel(model, path),
 		ctx: 32768, slots: 4, http: &http.Client{}}
 	e.thinkOpen, e.thinkClose = oneToken(e.vocab, "<think>"), oneToken(e.vocab, "</think>")
+	e.callOpen, e.callClose = oneToken(e.vocab, "<tool_call>"), oneToken(e.vocab, "</tool_call>")
 	if opts.Slots > 0 {
 		e.slots = min(opts.Slots, 8)
 	}
@@ -348,8 +366,9 @@ func Open(path string, opts engine.Options) (*Engine, error) {
 		e.broken.Store(true)
 	}()
 
-	// (the projector is loaded while kinmetal gets ready)
-	if opts.Projector != "" && !flash {
+	// (the projector is loaded while kinmetal gets ready; Qwen4's pictures are
+	// read by kinmetal's Flash-Next engine as ornith's are)
+	if opts.Projector != "" {
 		if !llama.EncodesAlone() {
 			log.Printf("kinMetal: pictures: this build's libmtmd cannot read them for it; the model reads text only")
 		} else if e.mtmd = llama.LoadProjector(opts.Projector, model, 0); e.mtmd == 0 {
@@ -518,6 +537,12 @@ func (e *Engine) ChatFull(ctx context.Context, msgs []chat.Message, p engine.Gen
 	return b.String(), st, nil
 }
 
+// marker: one of the tags a reply writes (a think block's, a tool call's).
+func (e *Engine) marker(tok llama.Token) bool {
+	return tok != sampling.NoToken &&
+		(tok == e.thinkOpen || tok == e.thinkClose || tok == e.callOpen || tok == e.callClose)
+}
+
 // oneToken is the token text is, when it is exactly one and reads back as
 // text, or sampling.NoToken.
 func oneToken(v llama.Vocab, text string) llama.Token {
@@ -611,6 +636,11 @@ func (e *Engine) held(ctx context.Context, ask map[string]any, smp *sampling.Sam
 			break
 		}
 		piece := llama.TokenToPiece(e.vocab, tok, false)
+		if piece == "" && e.marker(tok) {
+			// (Qwen4's file makes these tags control tokens, which a piece
+			// leaves out: the reply's thinking and calls need them written)
+			piece = llama.TokenToPiece(e.vocab, tok, true)
+		}
 		if piece == "" {
 			break
 		}

@@ -1,0 +1,6 @@
+<|im_start|>system
+Reasoning effort is set to high.<|im_end|>
+<|im_start|>user
+用三句话介绍一下长城。<|im_end|>
+<|im_start|>assistant
+<think>

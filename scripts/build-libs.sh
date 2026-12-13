@@ -31,8 +31,9 @@
 # the whole GPU, not just its own share (GGML_METAL_FREE_DEVICE), so it is not
 # given the memory its machine's other apps hold. Metal compiles the kernels at
 # the language version a current SDK gets, also for a kinfer built without cgo,
-# which would otherwise get Metal 2.4 and lose the bfloat kernels. The libraries
-# land in internal/nativelib/libs/darwin_arm64_${VERSION}k10, which replaces the
+# which would otherwise get Metal 2.4 and lose the bfloat kernels. Qwen4's files
+# name their tokenizer "qwen4", which b11998 does not know (upstream #33626). The libraries
+# land in internal/nativelib/libs/darwin_arm64_${VERSION}k11, which replaces the
 # release set the way one release replaces another (see fetch-libs.sh).
 #
 # Needs cmake, ninja and Xcode's command line tools; about two minutes on an M4.
@@ -41,8 +42,8 @@
 set -euo pipefail
 
 VERSION=b11998 # the release the patches are made against
-LEVEL=k10      # bumped when the patches change, so a cached copy is not reused
-# The sha256 of codeload's tarball of $VERSION, as every build k1–k10 was made from
+LEVEL=k11      # bumped when the patches change, so a cached copy is not reused
+# The sha256 of codeload's tarball of $VERSION, as every build k1–k11 was made from
 # it. Changed with VERSION; a source that differs is refused, as
 # fetch-libs-other.sh refuses a release archive that differs.
 SRC_SHA=1f31ceacc2840237f81bf7dd77953b84d787781c62ff75065c1df08e54a915cc

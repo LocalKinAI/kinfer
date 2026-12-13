@@ -3,6 +3,8 @@
 package metalengine
 
 import (
+	"bytes"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -66,17 +68,56 @@ func TestFlashNextNeedsItsStartNotItsFile(t *testing.T) {
 	}
 }
 
-// Flash-Next goes to kinMetal where the GPU cannot hold its file (the laptop),
-// and stays with llama.cpp where it can (the Mac Studio).
+// Flash-Next and Qwen4-35B-A3B are kinMetal's unless KINFER_METAL_FLASH=0;
+// the family at a shape its engine has not been checked on is llama.cpp's.
 func TestFlashNextIsKinMetalsUnlessSaidOtherwise(t *testing.T) {
+	dir := t.TempDir()
+	flash := filepath.Join(dir, "Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf")
+	qwen4 := filepath.Join(dir, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+	other := filepath.Join(dir, "Qwen4-Other.gguf")
+	for path, sh := range map[string][3]uint32{flash: {48, 2560, 512}, qwen4: {41, 2048, 256}, other: {40, 2048, 256}} {
+		if err := os.WriteFile(path, header("qwen4exp", sh), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("KINFER_METAL_FLASH", "")
-	if !flashOurs("/any/Qwen3.8-Flash-Next-00001-of-00002.gguf") {
+	if !flashOurs(flash) {
 		t.Error("Flash-Next not kinMetal's by default")
 	}
+	if !flashOurs(qwen4) {
+		t.Error("Qwen4-35B-A3B not kinMetal's by default")
+	}
+	if flashOurs(other) {
+		t.Error("a shape kinMetal's engine has not been checked on given to it")
+	}
+	if flashOurs(filepath.Join(dir, "missing.gguf")) {
+		t.Error("a file whose shape cannot be read given to kinMetal")
+	}
 	t.Setenv("KINFER_METAL_FLASH", "0")
-	if flashOurs("/any/Qwen3.8-Flash-Next-00001-of-00002.gguf") {
+	if flashOurs(flash) {
 		t.Error("KINFER_METAL_FLASH=0 did not give it to llama.cpp")
 	}
+}
+
+// header is a GGUF file with only the keys that tell a qwen4exp model's shape:
+// its layers, its width and its experts.
+func header(arch string, sh [3]uint32) []byte {
+	var b bytes.Buffer
+	w := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
+	str := func(s string) { w(uint64(len(s))); b.WriteString(s) }
+	b.WriteString("GGUF")
+	w(uint32(3))
+	w(uint64(0)) // tensors
+	w(uint64(4)) // keys
+	str("general.architecture")
+	w(uint32(8))
+	str(arch)
+	for i, k := range []string{"block_count", "embedding_length", "expert_count"} {
+		str(arch + "." + k)
+		w(uint32(4))
+		w(sh[i])
+	}
+	return b.Bytes()
 }
 
 // kinMetal is on unless KINFER_METAL=0; KINFER_METAL=1, which turned it on
