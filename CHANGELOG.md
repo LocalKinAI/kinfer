@@ -1,5 +1,189 @@
 # Changelog
 
+## v0.12.0 — 2026-12-16
+
+### Added — Qwen4-35B-A3B, through kinMetal, with its pictures
+
+- **Qwen4-35B-A3B** is read by kinMetal. It is a model of Qwen3.8-Flash-Next's
+  family (`qwen4exp`): 40 blocks and an MTP block, 256 experts of which 8 a
+  token, four streams mixed twice a block, a 21.8 GB n-gram table read a few
+  rows a token. kinMetal's engine for that family took Flash-Next's sizes as
+  given; it now reads them from the file, and takes Qwen4 with its pictures
+  and with drafting. Its experts fit in an arena of 13 GB, read in before the
+  first question (ready in 1.6–2.6 s); one conversation of 32,768 tokens at a
+  time, as Flash-Next's.
+- **llama.cpp reads it too**, for `KINFER_METAL=0` and wherever kinMetal
+  cannot run it. b11998 refused the file (`unknown pre-tokenizer type:
+  'qwen4'`): patch 0011 gives the name Qwen3.5's pre-tokenizer with its merges
+  ignored, as upstream does, and the libraries are k11. It drafts there with
+  the model's MTP head, one token a step.
+- **Its prompt is its own**, not ChatML, and kinfer writes it
+  (`internal/chat/qwen4.go`), checked byte for byte against the template in
+  the model's GGUF on five conversations: the effort first, in a system turn
+  of its own ("Reasoning effort is set to high." unless the request says off,
+  low, high or xhigh), the caller's system prompt after it, the reply opened
+  at `<think>`, every earlier assistant turn with its reasoning (the model's
+  own default; `preserve_thinking` false is not followed), tool results
+  under a `tool` role.
+- **Its tags are control tokens.** `<think>`, `</think>`, `<tool_call>` and
+  `</tool_call>` are control tokens in Qwen4's vocabulary, where ornith,
+  Qwen3.8 and V4.1 have ordinary ones, and llama.cpp spells a control token
+  as nothing: a reply ended at the first of them, thinking with no answer, a
+  tool call of no tokens. Both engines now write those four out.
+- **Pictures** through the model's projector, on both engines: kinMetal sets
+  each of a picture's cells at its row and column, as llama.cpp does. The
+  same pictures answered alike on both.
+- **Drafting on kinMetal**, with the model's MTP block: a guess checked in
+  one pass of two tokens, kept or rolled back. The reply is the one written
+  without it, the logits bit for bit on every token checked; replies came 12–13%
+  faster on the Mac Studio and 11% on the MacBook Pro. On by default for a file
+  with an MTP block (Qwen4; Flash-Next has none); `FN_MTP=0` turns it off.
+- **A faster token on kinMetal**, the replies bit for bit as before: a
+  mix's products read eight lanes to a row, the router in one SIMD group, the
+  output head reading its rows once for both tokens of a pass. Qwen4 on the
+  Mac Studio 100.5 → 108.9 tok/s, on the MacBook Pro 132.6 → 139.9. Flash-Next
+  and ornith write the same replies.
+- **Where to get it.** ISTA's GSQ-RCO quantisation, measured at 100.2% of
+  BF16 by its makers: `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`.
+  `kinfer pull ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:IQ3_XXS` fetches the
+  model's first piece (15.5 GB) and its projector, but not the n-gram table,
+  which the repo keeps in `ngram/`: put `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`
+  (21.8 GB) in `~/.kinfer/models` under the name of the second piece,
+  `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf`. kinfer was run with
+  these three files only.
+
+Qwen4 through each engine, the same file; a fresh server, a 7,481-token
+question and 200 tokens written after it, then a story; tok/s:
+
+| | llama.cpp, drafting | kinMetal |
+|---|---:|---:|
+| the question read, Mac Studio M3 Ultra | **1,490–1,535** | 1,206–1,208 |
+| written after it, Mac Studio | 74.1–79.8 | 74.6–75.5 |
+| a story, Mac Studio | 73.8–75.5 | **94.3–96.1** |
+| the question read, MacBook Pro M5 Max | **2,043–2,064** | 1,728–1,730 |
+| written after it, MacBook Pro | 101.7–102.0 | 102.4–103.6 |
+| a story, MacBook Pro | 96.0–97.6 | **112.7–113.2** |
+
+kinMetal writes faster and reads a long prompt slower: a fifth slower on
+the Mac Studio, a sixth on the MacBook Pro. It takes Qwen4 by default, as it takes Flash-Next
+(`KINFER_METAL_FLASH=0` gives both to llama.cpp).
+
+Against ornith-1.5-35b on the Mac Studio, both through kinMetal, one try a
+question: Qwen4 answered 26 of AIME 2026's 30 against 17 (12 of ornith's ran
+past its 16,384-token room) and 93% of 60 C-Eval questions against 80%;
+MMLU-Pro, code and tool calls (BFCL) came out alike, and ornith kept to
+IFEval's format rules a little better, 93% against 87%. ornith writes about
+twice as fast and takes four conversations at once.
+
+### Fixed
+
+- **A kinMetal reply no longer goes silent after a broken character.** A
+  model now and then writes bytes that are not UTF-8; kinMetal held back
+  everything after them until the reply ended (ornith answered one question
+  with 16,000 tokens and 71 characters). Whole characters go out as they are
+  written, a character split across tokens waits for its end, and bytes that
+  can never be one go out as U+FFFD. Replies otherwise the same, word for
+  word.
+
+### Run before release
+
+On v0.12.0-rc.1 (9c296e9, kinmetal 8158208 beside it), the same binary on
+both machines, each machine's kinfer service stopped for the run, the robots
+off; then v0.12.0-rc.2, which is `release.sh`'s own package of the same
+commit, its llama.cpp libraries built again from the source tarball.
+
+- **Unit tests**, 25 packages, with the race detector on the server, the
+  engine, the templates and the kinMetal engine; Linux and Windows built.
+- **The box** (Mac Studio M3 Ultra, 96 GB):
+  - As users get it, kinMetal beside kinfer: qwen2.5-0.5b, ornith-1.5-35b,
+    qwen3.8-27b q4_k_m, qwen3.8:27b-mlx, Flash-Next, V4.1 alone,
+    inkling-2-mini and Qwen4. Of 148 checks 141 passed. Six of the 7 that
+    failed are the Responses check at a short limit, on the six models that
+    think, as in every release. The seventh: Qwen4 keeps the reasoning of
+    turns before the last question, which the check expects dropped, as
+    Qwen3's templates drop it; Qwen4's own template keeps it.
+  - With `KINFER_METAL=0`: of 139 checks 131 passed, the same 7 and one more:
+    Qwen4 through llama.cpp, asked at temperature 0 to use a weather tool,
+    answered that it had none. Its prompt was the one kinMetal read (180
+    tokens, the tool in it), and the same without drafting; through kinMetal,
+    and through llama.cpp on the MacBook Pro, it called the tool, as it did
+    through llama.cpp on the box in the Qwen4 checks below.
+  - The service's own flags: 16 at once on ornith (8.6 s through kinMetal,
+    which takes four conversations at once; 3.4 s through llama.cpp) and on
+    Flash-Next (13.2 s; 33.4 s); 19 kept tool calls, none empty; a 15k-token
+    request to the 27B beside ornith in 65.0 s, then 1.5 s and 1.5 s, 15,254
+    of its 15,258 tokens read already.
+  - Pictures and sound embedded against Ollama: cosine 0.9999 on all ten.
+    `kinfer service`: 9 of 9. Speech said and heard back, streamed; a 512²
+    picture in 8.4 s. What v0.8.0 to v0.11.0 added, as before: effort and
+    reasoning in the prompt, a hang-up, a runner killed mid-reply, a 6,000-token
+    reply under `-watchdog`, JSON held to a schema, cached tokens, tools'
+    booleans, replies together, the engine in `/api/ps` and `kinfer run`; a
+    story beside a picture through kinMetal 109.2 + 97.9 tok/s (149.3 alone).
+  - Qwen4, as users get it: thinking on and off; efforts off, low, high and
+    xhigh, each 2.4 hours to the pool question; tool calls with and without
+    thinking, and the answer from a tool's result; pictures (a zebra, a macaw,
+    text, shapes and a question after them, a 4,048-token picture, two
+    pictures at once), all read right; a 562-token essay at 71.2 tok/s; a
+    1,830-token prompt read at 1,315 tok/s; twelve greedy chats at 70–111
+    tok/s (through llama.cpp 71–94, all right too).
+  - The package (rc.2) against rc.1, a fresh server each: the same replies,
+    word for word, from qwen2.5-0.5b, the 27B, ornith (kinMetal), Qwen4
+    (kinMetal) and Qwen4 (llama.cpp); kinfer started the kinmetal that came
+    beside it.
+  - The door, a key set: 7 checks from the box itself and 10 from a Mac mini,
+    all passed. `kinfer launch` from the Mac mini through the package with
+    the key: Claude Code 2.1.346 and Codex 0.155.1 each answered.
+  - V4.1 on the box with the MacBook Pro as its peer over Thunderbolt 5
+    (`-peers auto`): replies 18.8–21.8 tok/s, a 3,614-token prompt at 276;
+    v0.11.0 the same night 19.2–21.1 and 276.
+- **The laptop** (MacBook Pro M5 Max, 48 GB, 40 GB of GPU):
+  - As installed (kinMetal on): ornith-1.5:35b, qwen3.8:27b-mlx, Flash-Next,
+    V4.1, inkling-2-mini and Qwen4. Of 126 checks 119 passed: the Responses
+    check on five, Qwen4's earlier reasoning as on the box, and a reply longer
+    than `-watchdog 30s`, which kinMetal wrote whole (4,047 tokens) in 29 s,
+    inside the watchdog's time; under `-watchdog 10s` it passed in 24 s.
+  - With `KINFER_METAL=0`: of 64 checks 59 passed, the 5 the Responses check.
+  - Qwen4 as on the box, all right, two pictures at once included; twelve
+    greedy chats at 85–122 tok/s.
+- **Speed against v0.11.0, the same engine on both.** A fresh server for each
+  run, the two versions alternated three times each (twice with
+  `KINFER_METAL=0`). Every reply's md5 was
+  the same on both versions. tok/s as v0.12.0 / v0.11.0:
+
+  | Machine | Model | Prompt | Long reply | Short reply |
+  |---|---|---|---|---|
+  | box | qwen2.5-0.5b | 12,596–12,623 / 12,566–12,650 | 277.0–304.2 / 279.2–293.6 | 299.7–320.6 / 304.0–311.0 |
+  | box | ornith-1.5-35b, kinMetal | 2,082 / 2,080–2,081 | 130.8–131.3 / 129.7–132.4 | 147.0–149.5 / 147.4–148.2 |
+  | box | ornith-1.5-35b, llama.cpp | 1,847–1,851 / 1,847–1,849 | 104.8–105.1 / 104.4 | 94.8–95.5 / 95.2–95.9 |
+  | box | qwen3.8-27b q4_k_m | 302.5–302.6 / 302.4–302.7 | 41.1–41.8 / 41.8–42.1 | 34.1–34.2 / 34.2–34.4 |
+  | box | qwen3.8:27b-mlx | 347.7–347.9 / 342.7–348.0 | 49.0–50.2 / 49.2–50.3 | 45.7–46.0 / 45.0–45.9 |
+  | box | Flash-Next, kinMetal | 583–692 / 679–688 | 40.7–44.4 / 43.0–43.1 | 47.0–52.3 / 49.6–50.8 |
+  | box | Flash-Next, llama.cpp | 674–677 / 675–676 | 42.2–42.3 / 42.2–42.4 | 42.4–42.9 / 42.8 |
+  | box | V4.1 alone | 229–247 / 227–232 | 12.8–15.1 / 13.9–15.1 | 17.0–17.6 / 17.7–18.0 |
+  | laptop | ornith-1.5:35b, kinMetal | 3,422–3,875 / 3,871–3,874 | 138.0–154.5 / 154.3–154.6 | 146.2–170.4 / 170.3–170.4 |
+  | laptop | ornith-1.5:35b, llama.cpp | 3,330–3,331 / 3,334–3,335 | 136.9–137.2 / 136.9–137.1 | 131.7–132.3 / 132.0–132.1 |
+  | laptop | qwen3.8:27b-mlx | 845–925 / 856–921 | 45.9–54.5 / 45.5–53.6 | 41.6–47.4 / 40.5–47.5 |
+  | laptop | Flash-Next, kinMetal | 692–860 / 730–852 | 25.7–28.6 / 26.6–29.3 | 33.9–38.2 / 33.6–37.5 |
+  | laptop | Flash-Next, llama.cpp | 974–978 / 980–986 | 31.2–31.7 / 31.4–31.6 | 34.4–34.5 / 34.4–34.6 |
+  | laptop | V4.1 | 211–252 / 207–227 | 11.5–12.7 / 12.3–12.5 | 15.7–16.8 / 16.4–16.6 |
+
+  - The lowest figure of a row is the first run after the switch from the
+    model before (the 0.5b, ornith and Flash-Next on the box, ornith on the
+    laptop): whichever version ran there read cold.
+  - Flash-Next on the laptop, with its experts read from the SSD, was run in
+    both orders: new first, the new version was 5% slower; old first, the old
+    one was. Whichever runs second has its files in the cache.
+  - Sound, pictures and embeddings on the box: the same times on both.
+- **Inkling 2 Mini against Ollama 0.40.19**, the same files, on the box:
+  kinfer 51.6–53.4 tok/s one reply at a time, Ollama 53.6–89.5 (it varied
+  from reply to reply); four at once kinfer 126.7–128.7 tok/s in all, Ollama
+  72.5; a 3,276-token prompt kinfer 879–910 tok/s, Ollama 1,381–1,391.
+- **Not run:** Linux and Windows packages (built, not run: nothing in them
+  changed but the Go code, which was built for both); `kinfer pull` of Qwen4
+  (no download for the test); the Homebrew formula and the PyPI wheel (the
+  same files as v0.11.0's, kinmetal beside kinfer).
+
 ## v0.11.0 — 2026-12-03
 
 ### Added — kinMetal, an engine of our own, open source and on by default on the Mac

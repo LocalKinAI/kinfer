@@ -465,8 +465,9 @@ every 40 × 40 pixels, calls tools and thinks, in all four dialects.
 
 The third is our own. [kinMetal](https://github.com/LocalKinAI/kinmetal) is an
 engine written in Rust on Metal for one family of model at a time, today two:
-ornith-1.5:35b and Qwen3.8-Flash-Next. It is open source (Apache 2.0) and comes
-beside kinfer in its Mac release, a 1.7 MB program kinfer starts for those
+ornith-1.5:35b's, and Qwen3.8-Flash-Next's, which is also Qwen4-35B-A3B's. It
+is open source (Apache 2.0) and comes beside kinfer in its Mac release, a
+1.9 MB program kinfer starts for those
 models; turns, thinking, tools, formats and pictures stay kinfer's, through the
 same four dialects. kinfer uses it wherever it can run the model and reads the
 model with llama.cpp where it cannot: too little room on the GPU (it is loaded
@@ -498,7 +499,20 @@ rest read from the SSD as a topic asks for them. Once loaded:
 
 Its first question after a load is read slower (573 against 751 on the Mac
 Studio) while the arena fills, though the answer still comes sooner: 22 s
-against 34. `KINFER_METAL_FLASH=0` gives Flash-Next to llama.cpp.
+against 34.
+
+Qwen4-35B-A3B, from the same family, has all its experts in an arena of 13 GB,
+reads pictures and drafts with its own MTP block, one conversation at a time:
+
+| Qwen4-35B-A3B | llama.cpp, drafting | kinMetal |
+|---|---:|---:|
+| a 7,481-token question read, Mac Studio | **1,490–1,535 tok/s** | 1,206–1,208 tok/s |
+| a story, Mac Studio | 73.8–75.5 tok/s | **94.3–96.1 tok/s** |
+| a 7,481-token question read, MacBook Pro | **2,043–2,064 tok/s** | 1,728–1,730 tok/s |
+| a story, MacBook Pro | 96.0–97.6 tok/s | **112.7–113.2 tok/s** |
+
+`KINFER_METAL_FLASH=0` gives Flash-Next and Qwen4 to llama.cpp. Qwen4's files,
+and the one `kinfer pull` leaves to you: v0.12.0 in [CHANGELOG.md](CHANGELOG.md).
 
 Neither of the first two wins everywhere, which is why kinfer carries both. On
 the Mac Studio:
